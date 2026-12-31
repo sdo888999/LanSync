@@ -1,3 +1,5 @@
+# 数据无价，谨慎操作
+
 # LanSync 文件同步
 
 单文件 Python 同步工具（标准库，零依赖），局域网 / 广域网 / 本地文件夹之间同步文件，带图形界面和命令行两种用法。
@@ -60,6 +62,32 @@ python lansync.py sync <文件夹> <对方IP> --only "*.sh" # 只同步 .sh 文�
 - 目录：`logs/`、`sync_folder/`、`.git/`、`__pycache__/`、`.ssh/`、`.config/`、`.lsync/`、`.lansync_backup/`
 - 程序与状态文件：`lansync.py`、`lansync.exe`、`lansync_v*.py`、`lsync.sh`、`lsync_v*.sh`、程序本身、`.lansync_meta.json`、`lansync_settings.json`、`lansync_state.json`、`.gitignore`、断点续传残片（`*.lansync_tmp` 等）
 - Linux 家目录本机文件（同步 `/root` 时不碰）：`.bash_history`、`.bashrc`、`.lesshst`、`.profile`、`.lsync.conf`、`.lsync.log`、`.lsync-server.log`、`.lsync-server.pid`、`.lsync-sync.pid`、`.lsync-sync.daemon`
+
+## 运行后自动生成的文件 / 文件夹
+
+**EXE 旁边（程序目录）：**
+
+- `lansync_settings.json` — 当前配置 + 最近 10 套历史配置
+- `lansync_state.json` — 冲突检测基准（上次同步成功的共同版本）
+- `logs/lansync.log` — 运行日志（有大小上限，自动截断）
+- `sync_folder/` — 默认同步文件夹（界面里改了路径就用你选的）
+
+**同步文件夹里面：**
+
+- `.lansync_meta.json` — 文件夹固定 ID + 哈希缓存
+- `.lansync_backup/<时间>/` — 被覆盖 / 删除的文件备份（见下）
+
+**传输中的临时文件：**
+
+- `<文件名>.lansync_tmp` + `.lansync_tmp.json` — 断点续传残片，传完自动删；中断保留续传，超过 7 天自动清理
+
+例外：EXE 放在不可写目录（如 Program Files）时日志改放用户目录 `~/.lansync/logs/`；设了环境变量 `LANSYNC_HOME` 则设置 / 状态 / 日志都放那里。
+
+## ⚠ `.lansync_backup/` 会越变越大
+
+每次文件被覆盖、或单向同步删除从机多余文件时，旧文件不是直接删，而是移到同步文件夹里的 `.lansync_backup/<时间>/`，而且**没有自动清理**。同步次数越多、改动文件越大，它涨得越快，长期不管会占很多磁盘。
+
+**删除方法：** 直接删掉整个 `.lansync_backup/` 文件夹即可，不影响同步；只是删了以后，被覆盖 / 删除的旧版本就找不回来了。建议定期检查它的大小，确认不需要旧版本了再清。
 
 ## English
 
@@ -127,6 +155,32 @@ Same-named items in subfolders are unaffected (e.g. `sub/logs` syncs normally):
 - Directories: `logs/`, `sync_folder/`, `.git/`, `__pycache__/`, `.ssh/`, `.config/`, `.lsync/`, `.lansync_backup/`
 - Program and state files: `lansync.py`, `lansync.exe`, `lansync_v*.py`, `lsync.sh`, `lsync_v*.sh`, the program itself, `.lansync_meta.json`, `lansync_settings.json`, `lansync_state.json`, `.gitignore`, resume partials (`*.lansync_tmp` etc.)
 - Linux home-directory local files (untouched when syncing `/root`): `.bash_history`, `.bashrc`, `.lesshst`, `.profile`, `.lsync.conf`, `.lsync.log`, `.lsync-server.log`, `.lsync-server.pid`, `.lsync-sync.pid`, `.lsync-sync.daemon`
+
+### Files / folders created automatically
+
+**Beside the EXE (program folder):**
+
+- `lansync_settings.json` — current config + last 10 used configurations
+- `lansync_state.json` — conflict-detection baseline (last successfully synced common version)
+- `logs/lansync.log` — run log (size-capped, auto-truncated)
+- `sync_folder/` — default sync folder (or the path you picked in the UI)
+
+**Inside the sync folder:**
+
+- `.lansync_meta.json` — folder ID + hash cache
+- `.lansync_backup/<time>/` — backups of overwritten / deleted files (see below)
+
+**Temporary files during transfer:**
+
+- `<name>.lansync_tmp` + `.lansync_tmp.json` — resume partials, deleted when done; kept after interruption for resume, auto-cleaned after 7 days
+
+Exceptions: if the EXE sits in a non-writable folder (e.g. Program Files), logs go to `~/.lansync/logs/`; with env var `LANSYNC_HOME` set, settings / state / logs all go there.
+
+### Warning: `.lansync_backup/` keeps growing
+
+Whenever a file is overwritten, or one-way sync deletes extra files on the slave, the old file is not deleted directly but moved into `.lansync_backup/<time>/` inside the sync folder, with **no automatic cleanup**. The more you sync and the larger the changed files, the faster it grows; left alone it will eat a lot of disk.
+
+**How to delete:** just delete the whole `.lansync_backup/` folder; sync is unaffected. You only lose the ability to recover overwritten / deleted old versions. Check its size regularly and clear it once you no longer need the old versions.
 
 ## License
 
