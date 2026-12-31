@@ -40,7 +40,11 @@ python lansync.py sync <文件夹> <对方IP> --only "*.sh" # 只同步 .sh 文�
 ## ⚠ 安全说明（重要）
 
 - **传输不加密**（明文 HTTP），为简单和效率设计。**只在局域网、IP 白名单或私有网络（VPN / Tailscale 等）里使用，不要把端口直接暴露到公网。**
-- 共享口令有内置默认值，**发布版人人相同**，使用前请在界面里改成自己的口令，两边一致即可。
+
+## 默认共享口令：666666
+
+**发布版人人相同**，使用前请在界面里改成自己的口令，两边一致即可。
+
 - 口令只能阻止别人主动连接，不能防止链路上的被动窃听；跨公网请走私有网络隧道。
 
 ## 说明
@@ -55,8 +59,11 @@ LanSync is a single-file Python (stdlib only) file sync tool for LAN / WAN / loc
 two-way and one-way sync, content-hash conflict detection, resume, segmented parallel
 transfer for large files, selectable preview list, ignore / only-sync filters, LAN discovery.
 Click the **EN** button at the top-right to switch the whole UI and logs to English.
-**Warning: transfer is NOT encrypted** — use it on a LAN, allowlist or private network only,
-and change the default shared key before use.
+**Warning: transfer is NOT encrypted** — use it on a LAN, allowlist or private network only.
+
+## Default shared key: 666666
+
+Change it before use (same key on both sides).
 
 ## License
 
