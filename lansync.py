@@ -49,7 +49,7 @@ import logging, logging.handlers, subprocess, sys, threading, time, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.12.3"
+VERSION = "1.12.4"
 # ---------- 界面语言 zh / en ----------
 LANG = os.environ.get("LANSYNC_LANG", "zh")
 TR = {
@@ -2564,7 +2564,7 @@ def gui():
         if auto.get():
             go(manual=False)
         try:
-            n = max(5, int(secs.get()))
+            n = min(3600, max(10, int(secs.get())))  # 自动同步间隔 10~3600 秒
         except ValueError:
             n = 30
         win.after(n * 1000, loop)

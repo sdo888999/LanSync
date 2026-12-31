@@ -17,6 +17,7 @@
 - 忽略规则、仅同步过滤（如只同步 `*.sh`）、空目录同步
 - 局域网设备自动发现；也可直接填互联网 IP:端口
 - 中英文界面一键切换（右上角 EN / 中文按钮，选择会记住）
+- 自动同步：勾选后按间隔反复同步，间隔可填 10～3600 秒（小于 10 按 10，大于 3600 按 3600）
 - 内置测速：`python lansync.py speed <对方IP> --conns 16`（加 `--up` 测上传）
 
 ## 用法
@@ -95,7 +96,9 @@ python lansync.py sync <文件夹> <对方IP> --only "*.sh" # 只同步 .sh 文�
 
 LanSync is a single-file Python (stdlib only, zero dependencies) file sync tool for
 LAN / WAN / local folders, with both a GUI and a CLI. Click the **EN** button at the
-top-right to switch the whole UI and logs to English.  ![LanSync English UI](LANEN.png)
+top-right to switch the whole UI and logs to English.
+
+![LanSync English UI](LANEN.png)
 
 ### Features
 
@@ -108,6 +111,7 @@ top-right to switch the whole UI and logs to English.  ![LanSync English UI](LAN
 - Ignore rules, only-sync filter (e.g. only `*.sh`), empty-directory sync
 - LAN device auto-discovery; or just enter an internet IP:port
 - EN / zh UI switch (top-right button, remembered)
+- Auto sync: repeats at the set interval, 10-3600 seconds (below 10 counts as 10, above 3600 counts as 3600)
 - Built-in speed test: `python lansync.py speed <peerIP> --conns 16` (add `--up` for upload)
 
 ### Usage
