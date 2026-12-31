@@ -53,6 +53,14 @@ python lansync.py sync <文件夹> <对方IP> --only "*.sh" # 只同步 .sh 文�
 - 被覆盖 / 删除的文件先移到 `.lansync_backup/<时间>/`，不会直接消失。
 - Windows 防火墙第一次弹窗要点「允许」，否则对方连不进来（8765 端口）。
 
+## 默认不同步（仅同步文件夹根目录下，大小写不敏感）
+
+子文件夹里的同名项不受影响（如 `sub/logs` 照常同步）：
+
+- 目录：`logs/`、`sync_folder/`、`.git/`、`__pycache__/`、`.ssh/`、`.config/`、`.lsync/`、`.lansync_backup/`
+- 程序与状态文件：`lansync.py`、`lansync.exe`、`lansync_v*.py`、`lsync.sh`、`lsync_v*.sh`、程序本身、`.lansync_meta.json`、`lansync_settings.json`、`lansync_state.json`、`.gitignore`、断点续传残片（`*.lansync_tmp` 等）
+- Linux 家目录本机文件（同步 `/root` 时不碰）：`.bash_history`、`.bashrc`、`.lesshst`、`.profile`、`.lsync.conf`、`.lsync.log`、`.lsync-server.log`、`.lsync-server.pid`、`.lsync-sync.pid`、`.lsync-sync.daemon`
+
 ## English
 
 LanSync is a single-file Python (stdlib only, zero dependencies) file sync tool for
@@ -111,6 +119,14 @@ version and packages `LanSync.exe`.
 - State files: `.lansync_meta.json` inside the folder, `lansync_state.json` beside the program; deleting them resets conflict detection.
 - Overwritten / deleted files are first moved to `.lansync_backup/<time>/`, they do not vanish directly.
 - Click Allow on the first Windows Firewall prompt, otherwise the peer cannot connect (port 8765).
+
+### Not synced by default (sync-folder root only, case-insensitive)
+
+Same-named items in subfolders are unaffected (e.g. `sub/logs` syncs normally):
+
+- Directories: `logs/`, `sync_folder/`, `.git/`, `__pycache__/`, `.ssh/`, `.config/`, `.lsync/`, `.lansync_backup/`
+- Program and state files: `lansync.py`, `lansync.exe`, `lansync_v*.py`, `lsync.sh`, `lsync_v*.sh`, the program itself, `.lansync_meta.json`, `lansync_settings.json`, `lansync_state.json`, `.gitignore`, resume partials (`*.lansync_tmp` etc.)
+- Linux home-directory local files (untouched when syncing `/root`): `.bash_history`, `.bashrc`, `.lesshst`, `.profile`, `.lsync.conf`, `.lsync.log`, `.lsync-server.log`, `.lsync-server.pid`, `.lsync-sync.pid`, `.lsync-sync.daemon`
 
 ## License
 
