@@ -4,6 +4,8 @@
 
 单文件 Python 同步工具（标准库，零依赖），局域网 / 广域网 / 本地文件夹之间同步文件，带图形界面和命令行两种用法。
 
+![LanSync 中文界面](LANCN.png)
+
 ## 功能
 
 - 双向同步、单向同步（本机为主 / 对方为主），单向可删除从机多余文件（先备份）
@@ -93,7 +95,7 @@ python lansync.py sync <文件夹> <对方IP> --only "*.sh" # 只同步 .sh 文�
 
 LanSync is a single-file Python (stdlib only, zero dependencies) file sync tool for
 LAN / WAN / local folders, with both a GUI and a CLI. Click the **EN** button at the
-top-right to switch the whole UI and logs to English.
+top-right to switch the whole UI and logs to English.  ![LanSync English UI](LANEN.png)
 
 ### Features
 
