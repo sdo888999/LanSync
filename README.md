@@ -17,7 +17,7 @@
 
 ## 用法
 
-图形界面（Windows / Linux 均可，需 Python 3.10+）：
+图形界面（Windows 直接用；Linux 需桌面环境 + `python3-tk`，无桌面服务器请用下面命令行；需 Python 3.10+）：
 
 ```
 python lansync.py
@@ -74,7 +74,7 @@ top-right to switch the whole UI and logs to English.
 
 ### Usage
 
-GUI (Windows / Linux, Python 3.10+):
+GUI (Windows out of the box; Linux needs a desktop + `python3-tk`, headless servers use the CLI below; Python 3.10+):
 
 ```
 python lansync.py
