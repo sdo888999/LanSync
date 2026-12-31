@@ -87,7 +87,7 @@ python lansync.py sync <文件夹> <对方IP> --only "*.sh" # 只同步 .sh 文�
 
 每次文件被覆盖、或单向同步删除从机多余文件时，旧文件不是直接删，而是移到同步文件夹里的 `.lansync_backup/<时间>/`，而且**没有自动清理**。同步次数越多、改动文件越大，它涨得越快，长期不管会占很多磁盘。
 
-**删除方法：** 直接删掉整个 `.lansync_backup/` 文件夹即可，不影响同步；只是删了以后，被覆盖 / 删除的旧版本就找不回来了。建议定期检查它的大小，确认不需要旧版本了再清。
+**删除方法：** 确认不需要旧版本后，按需删除里面的内容，或者直接删除整个 `.lansync_backup/` 文件夹；不影响同步，只是删掉的旧版本找不回来。建议定期检查它的大小。
 
 ## English
 
@@ -180,7 +180,7 @@ Exceptions: if the EXE sits in a non-writable folder (e.g. Program Files), logs 
 
 Whenever a file is overwritten, or one-way sync deletes extra files on the slave, the old file is not deleted directly but moved into `.lansync_backup/<time>/` inside the sync folder, with **no automatic cleanup**. The more you sync and the larger the changed files, the faster it grows; left alone it will eat a lot of disk.
 
-**How to delete:** just delete the whole `.lansync_backup/` folder; sync is unaffected. You only lose the ability to recover overwritten / deleted old versions. Check its size regularly and clear it once you no longer need the old versions.
+**How to delete:** once you no longer need the old versions, delete items inside as needed, or delete the whole `.lansync_backup/` folder; sync is unaffected, deleted old versions just cannot be recovered. Check its size regularly.
 
 ## License
 
