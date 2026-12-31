@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LanSync v1.12.0 - 轻量文件同步（局域网 / 互联网设备 / 本地文件夹，仅依赖 Python 标准库）
+"""LanSync v1.12.3 - 轻量文件同步（局域网 / 互联网设备 / 本地文件夹，仅依赖 Python 标准库）
 
 比较规则：内容哈希（blake2b）+ 文件大小 + 修改时间。哈希有缓存（同步文件夹里的
   .lansync_meta.json，同时保存该文件夹的固定 ID），文件没变就不重算，只有第一次扫描慢。
@@ -49,7 +49,7 @@ import logging, logging.handlers, subprocess, sys, threading, time, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.12.0"
+VERSION = "1.12.3"
 # ---------- 界面语言 zh / en ----------
 LANG = os.environ.get("LANSYNC_LANG", "zh")
 TR = {
@@ -113,7 +113,8 @@ TR = {
  "—— 开始：": "—— Start: ", "预览": "preview", "同步": "sync", "，模式=": ", mode=",
  "，删除多余=": ", delete_extra=", "，并发=": ", workers=", "，计划 ": ", planned ",
  "忽略规则=": "ignore=", "，仅同步=": ", only=",
- "预览：共 ": "Preview: ", "，需传输 ": " item(s), to transfer ",
+ "预览：共 ": "Preview: ", " 项，需传输 ": " item(s), to transfer ",
+ "预 ": "preview ",
  "预览：文件已一致": "Preview: already in sync", "（⚠冲突 ": " (⚠ conflicts: ", " 项）": ")",
  "，另有 ": ", plus ", " 个目录动作": " folder action(s)",
  "已经是一致的，无需同步": "Already in sync, nothing to do",
@@ -144,7 +145,40 @@ TR = {
  "非法参数": "illegal parameter", "非法传输参数": "illegal transfer parameter",
  "源文件在复制中变小了": "source file shrank while copying", "源文件读取失败": "cannot read source file",
  "出错：": "Error: ",
+ "轻量文件同步": "Lightweight file sync", "仅作为被同步端运行": "Run as sync peer only",
+ "口令，默认": "key, default", "two 双向 / push 本机是主（对方只能拉）/ pull 对方是主（对方只能写）":
+ "two = two-way / push = local master (peer can only pull) / pull = peer master (peer can only write)",
+ "two 双向 / push 本机是主 / pull 对方是主": "two = two-way / push = local master / pull = peer master",
+ "仅同步匹配的文件，逗号分隔，如": "only sync matching files, comma separated, e.g.",
+ "同步到对方（IP 或本地文件夹）": "Sync with peer (IP or local folder)",
+ "IP[:端口] 或 本地文件夹路径": "IP[:port] or local folder path", "IP[:端口]": "IP[:port]",
+ "单向模式下删除从机多余文件": "one-way: delete extra files on slave",
+ "关闭哈希校验与冲突检测，只比大小+修改时间（大文件库首次扫描更快）":
+ "disable hash check and conflict detection, compare size+mtime only",
+ "只预览，不执行": "preview only, do not execute",
+ "忽略规则，逗号分隔，如": "ignore rules, comma separated, e.g.",
+ "并发连接数 1-8": "worker connections 1-8", "每 N 秒重复": "repeat every N seconds",
+ "测速：多连接拉对方内存数据，测纯网络吞吐": "speed test: multi-connection memory transfer",
+ "连接数，默认 16": "connections, default 16", "总数据量 MB，默认 512": "total MB, default 512",
+ "测上传（默认测下载）": "test upload (default download)",
+ "✗ 口令不合法：只支持英文、数字和 - _ . 三个符号，": "✗ Invalid key: only letters, digits and - _ . allowed,",
+ "出现乱码/中文/空格请修正后重新输入。": "fix any garbled/Chinese/space characters and retry.",
+ "✗ 服务启动失败：端口 ": "✗ Service failed to start: port ", " 打不开（": " cannot open (",
+ "常见原因：已经有一个 LanSync 服务在运行，或端口被占用/无权限。":
+ "Common cause: another LanSync service is running, or the port is taken / no permission.",
+ "服务运行中（": "Service running (", "），端口 ": "), port ",
+ "本机是主，对方只能拉": "local master, peer can only pull",
+ "对方是主，对方只能写": "peer master, peer can only write",
+ "提示：双向模式不同步删除，--delete 不生效（单向 push/pull 才生效）":
+ "Note: two-way mode does not sync deletions, --delete has no effect (one-way only)",
+ "（Ctrl+C 退出）": "(Ctrl+C to quit)", "共 ": "Total ", " 秒，平均 ": " s, avg ",
+ "测速": "Speed test", "（上传）": " (upload)", " 连接，每连接 ": " conns, each ",
+ " MB（内存数据，不读盘不写盘）": " MB (memory data, no disk)",
+ "（续传，跳过已传的 ": " (resume, skipping ", "发送 ": "Send ",
+ " 中断（还剩 ": " interrupted (", " 字节）：": " bytes left): ",
+ "：本地文件夹用完整路径，设备用最后的 IP:端口": ": full path for local folders, last IP:port for devices",
 }
+
 _TR_SORTED = sorted(TR.items(), key=lambda kv: -len(kv[0]))
 _TR_REV = {v: k for k, v in TR.items()}
 
@@ -1279,7 +1313,7 @@ class Handler(BaseHTTPRequestHandler):
                             self.connection.sendall(b)
                             left -= len(b)
                     except OSError as e:
-                        print(f"发送 {q.get('p', [''])[0]} 中断（还剩 {left} 字节）：{e}", flush=True)
+                        print(tr(f"发送 {q.get('p', [''])[0]} 中断（还剩 {left} 字节）：{e}"), flush=True)
                         raise
         else:
             self.send_error(404)
@@ -2682,11 +2716,11 @@ def gui():
 
     tree.bind("<Double-1>", sync_one)
     menu = tk.Menu(tree, tearoff=0)
-    menu.add_command(label="同步选中", command=sync_picked)
-    menu.add_command(label="同步全部", command=lambda: go())
+    menu.add_command(label=tr("同步选中"), command=sync_picked)
+    menu.add_command(label=tr("同步全部"), command=lambda: go())
     menu.add_separator()
-    menu.add_command(label="全选", command=lambda: tree.selection_set(tree.get_children()))
-    menu.add_command(label="重新预览", command=lambda: go(dry=True))
+    menu.add_command(label=tr("全选"), command=lambda: tree.selection_set(tree.get_children()))
+    menu.add_command(label=tr("重新预览"), command=lambda: go(dry=True))
 
     def popup_menu(event):
         row = tree.identify_row(event.y)
@@ -2747,6 +2781,8 @@ def gui():
             tree.heading(col, text=tr(zh) if LANG == "en" else zh)
         win.title(f"LanSync {tr('文件同步')} v{VERSION}")
         btn_lang.config(text="中文" if LANG == "en" else "EN")
+        for idx, zh in ((0, "同步选中"), (1, "同步全部"), (3, "全选"), (4, "重新预览")):
+            menu.entryconfig(idx, label=tr(zh) if LANG == "en" else zh)
         refresh_banner(); refresh_peers()
 
     def toggle_lang():
@@ -2829,7 +2865,7 @@ def speed_test(peer, key=DEFAULT_KEY, conns=16, mb=512, up=False):
         except Exception as e:
             errs.append(e)
 
-    print(f"测速{'（上传）' if up else ''}：{host}:{port}，{conns} 连接，每连接 {per >> 20} MB（内存数据，不读盘不写盘）", flush=True)
+    print(tr(f"测速{'（上传）' if up else ''}：{host}:{port}，{conns} 连接，每连接 {per >> 20} MB（内存数据，不读盘不写盘）"), flush=True)
     t0 = time.time()
     threads = [threading.Thread(target=one_up if up else one, args=(i,)) for i in range(conns)]
     for t in threads:
@@ -2839,46 +2875,46 @@ def speed_test(peer, key=DEFAULT_KEY, conns=16, mb=512, up=False):
     dt = time.time() - t0
     total = sum(got)
     if errs:
-        print(f"出错：{errs[0]}", flush=True)
-    print(f"共 {hsize(total)}，用时 {dt:.1f} 秒，平均 {total / dt / 1048576:.1f} MB/s", flush=True)
+        print(tr(f"出错：{errs[0]}"), flush=True)
+    print(tr(f"共 {hsize(total)}，用时 {dt:.1f} 秒，平均 {total / dt / 1048576:.1f} MB/s"), flush=True)
     if errs:
         return None  # 失败：main 据此退出码非 0，菜单脚本“测试连接”能判断
     return total / dt / 1048576
 
 
 def main():
-    ap = argparse.ArgumentParser(description=f"轻量文件同步 v{VERSION}")
+    ap = argparse.ArgumentParser(description=tr(f"轻量文件同步 v{VERSION}"))
     ap.add_argument("--version", action="version", version=f"LanSync {VERSION}")
     sub = ap.add_subparsers(dest="cmd")
-    s1 = sub.add_parser("serve", help="仅作为被同步端运行")
-    s1.add_argument("folder"); s1.add_argument("--key", default=DEFAULT_KEY, help="口令，默认 666666"); s1.add_argument("--port", type=int, default=HTTP_PORT)
+    s1 = sub.add_parser("serve", help=tr("仅作为被同步端运行"))
+    s1.add_argument("folder"); s1.add_argument("--key", default=DEFAULT_KEY, help=tr("口令，默认 666666")); s1.add_argument("--port", type=int, default=HTTP_PORT)
     s1.add_argument("--mode", choices=["two", "push", "pull"], default="two",
-                    help="two 双向 / push 本机是主（对方只能拉）/ pull 对方是主（对方只能写）")
-    s1.add_argument("--only", default="", help='仅同步匹配的文件，逗号分隔，如 "*.sh"')
-    s2 = sub.add_parser("sync", help="同步到对方（IP 或本地文件夹）")
-    s2.add_argument("folder"); s2.add_argument("peer", help="IP[:端口] 或 本地文件夹路径")
+                    help=tr("two 双向 / push 本机是主（对方只能拉）/ pull 对方是主（对方只能写）"))
+    s1.add_argument("--only", default="", help=tr('仅同步匹配的文件，逗号分隔，如 "*.sh"'))
+    s2 = sub.add_parser("sync", help=tr("同步到对方（IP 或本地文件夹）"))
+    s2.add_argument("folder"); s2.add_argument("peer", help=tr("IP[:端口] 或 本地文件夹路径"))
     s2.add_argument("--mode", choices=["two", "push", "pull"], default="two",
-                    help="two 双向 / push 本机是主 / pull 对方是主")
-    s2.add_argument("--delete", action="store_true", help="单向模式下删除从机多余文件")
+                    help=tr("two 双向 / push 本机是主 / pull 对方是主"))
+    s2.add_argument("--delete", action="store_true", help=tr("单向模式下删除从机多余文件"))
     s2.add_argument("--no-hash", dest="hash", action="store_false",
-                    help="关闭哈希校验与冲突检测，只比大小+修改时间（大文件库首次扫描更快）")
-    s2.add_argument("--dry", action="store_true", help="只预览，不执行")
-    s2.add_argument("--ignore", default="", help='忽略规则，逗号分隔，如 "debug/,*.tmp"')
-    s2.add_argument("--only", default="", help='仅同步匹配的文件，逗号分隔，如 "*.sh"')
-    s2.add_argument("--workers", type=int, default=4, help="并发连接数 1-8")
-    s2.add_argument("--key", default=DEFAULT_KEY, help="口令，默认 666666"); s2.add_argument("--every", type=int, default=0, help="每 N 秒重复")
-    s3 = sub.add_parser("speed", help="测速：多连接拉对方内存数据，测纯网络吞吐")
-    s3.add_argument("peer", help="IP[:端口]")
-    s3.add_argument("--key", default=DEFAULT_KEY, help="口令，默认 666666")
-    s3.add_argument("--conns", type=int, default=16, help="连接数，默认 16")
-    s3.add_argument("--mb", type=int, default=512, help="总数据量 MB，默认 512")
-    s3.add_argument("--up", action="store_true", help="测上传（默认测下载）")
+                    help=tr("关闭哈希校验与冲突检测，只比大小+修改时间（大文件库首次扫描更快）"))
+    s2.add_argument("--dry", action="store_true", help=tr("只预览，不执行"))
+    s2.add_argument("--ignore", default="", help=tr('忽略规则，逗号分隔，如 "debug/,*.tmp"'))
+    s2.add_argument("--only", default="", help=tr('仅同步匹配的文件，逗号分隔，如 "*.sh"'))
+    s2.add_argument("--workers", type=int, default=4, help=tr("并发连接数 1-8"))
+    s2.add_argument("--key", default=DEFAULT_KEY, help=tr("口令，默认 666666")); s2.add_argument("--every", type=int, default=0, help=tr("每 N 秒重复"))
+    s3 = sub.add_parser("speed", help=tr("测速：多连接拉对方内存数据，测纯网络吞吐"))
+    s3.add_argument("peer", help=tr("IP[:端口]"))
+    s3.add_argument("--key", default=DEFAULT_KEY, help=tr("口令，默认 666666"))
+    s3.add_argument("--conns", type=int, default=16, help=tr("连接数，默认 16"))
+    s3.add_argument("--mb", type=int, default=512, help=tr("总数据量 MB，默认 512"))
+    s3.add_argument("--up", action="store_true", help=tr("测上传（默认测下载）"))
     a = ap.parse_args()
 
     # 与 lsync 菜单脚本同一套口令规则：乱码/中文/空格口令直接拒绝，不存不用
     if a.cmd in ("serve", "sync", "speed") and not valid_key(a.key):
-        print("✗ 口令不合法：只支持英文、数字和 - _ . 三个符号，"
-              "出现乱码/中文/空格请修正后重新输入。", file=sys.stderr, flush=True)
+        print(tr("✗ 口令不合法：只支持英文、数字和 - _ . 三个符号，"
+              "出现乱码/中文/空格请修正后重新输入。"), file=sys.stderr, flush=True)
         sys.exit(2)
 
     if a.cmd == "speed":
@@ -2889,21 +2925,21 @@ def main():
         try:
             start_server(a.folder, a.key, a.port, a.mode, parse_ignore(a.only))
         except OSError as e:
-            print(f"✗ 服务启动失败：端口 {a.port} 打不开（{e}）。"
-                  f"常见原因：已经有一个 LanSync 服务在运行，或端口被占用/无权限。",
+            print(tr(f"✗ 服务启动失败：端口 {a.port} 打不开（{e}）。"
+                  f"常见原因：已经有一个 LanSync 服务在运行，或端口被占用/无权限。"),
                   file=sys.stderr, flush=True)
             sys.exit(1)
         start_responder(a.port)
         mode_text = {"two": "双向", "push": "本机是主，对方只能拉", "pull": "对方是主，对方只能写"}[a.mode]
-        print(f"服务运行中（{mode_text}），端口 {a.port}，目录 {os.path.abspath(a.folder)}"
-              + (f"，仅同步 {a.only}" if a.only else "") + "（Ctrl+C 退出）", flush=True)
+        print(tr(f"服务运行中（{mode_text}），端口 {a.port}，目录 {os.path.abspath(a.folder)}"
+              + (f"，仅同步 {a.only}" if a.only else "") + "（Ctrl+C 退出）"), flush=True)
         while True:
             time.sleep(3600)
     elif a.cmd == "sync":
         os.makedirs(a.folder, exist_ok=True)
         mode = {"two": "two", "push": "a2b", "pull": "b2a"}[a.mode]
         if a.delete and mode == "two":
-            print("提示：双向模式不同步删除，--delete 不生效（单向 push/pull 才生效）")
+            print(tr("提示：双向模式不同步删除，--delete 不生效（单向 push/pull 才生效）"))
 
         tty = bool(sys.stdout and sys.stdout.isatty())
 
