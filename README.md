@@ -55,15 +55,62 @@ python lansync.py sync <文件夹> <对方IP> --only "*.sh" # 只同步 .sh 文�
 
 ## English
 
-LanSync is a single-file Python (stdlib only) file sync tool for LAN / WAN / local folders:
-two-way and one-way sync, content-hash conflict detection, resume, segmented parallel
-transfer for large files, selectable preview list, ignore / only-sync filters, LAN discovery.
-Click the **EN** button at the top-right to switch the whole UI and logs to English.
-**Warning: transfer is NOT encrypted** — use it on a LAN, allowlist or private network only.
+LanSync is a single-file Python (stdlib only, zero dependencies) file sync tool for
+LAN / WAN / local folders, with both a GUI and a CLI. Click the **EN** button at the
+top-right to switch the whole UI and logs to English.
+
+### Features
+
+- Two-way sync and one-way sync (this machine as master / peer as master); one-way can delete extra files on the slave (backed up first)
+- Content hash + three-way conflict detection: files changed on both sides are reported as conflicts, never overwritten
+- Resume: interrupted transfers keep partials, next run only fetches the missing part
+- Segmented parallel transfer for large files (>=10MB, multiple connections), IDM-class speed
+- Preview list: preview first, double-click to sync one file, Ctrl/Shift multi-select, right-click menu
+- Local folder / peer dropdown history; selecting one restores the whole configuration
+- Ignore rules, only-sync filter (e.g. only `*.sh`), empty-directory sync
+- LAN device auto-discovery; or just enter an internet IP:port
+- EN / zh UI switch (top-right button, remembered)
+- Built-in speed test: `python lansync.py speed <peerIP> --conns 16` (add `--up` for upload)
+
+### Usage
+
+GUI (Windows / Linux, Python 3.10+):
+
+```
+python lansync.py
+```
+
+Open it on both sides, set the local folder and shared key, enter the peer IP on one
+side, then click Preview or Sync now.
+
+CLI:
+
+```
+python lansync.py serve <folder>                 # wait for peer (two-way)
+python lansync.py serve <folder> --mode push     # this machine is master, peer can only download
+python lansync.py sync <folder> <peerIP> --mode push   # push this machine to peer
+python lansync.py sync <folder> <peerIP> --mode pull   # pull from peer
+python lansync.py sync <folder> <peerIP> --only "*.sh" # sync .sh files only
+```
+
+Build the EXE (Windows): double-click `build_lansy.bat`; it picks the newest source
+version and packages `LanSync.exe`.
+
+### Warning: security (important)
+
+- **Transfer is NOT encrypted** (plain HTTP), by design for simplicity and speed. **Use it only on a LAN, IP allowlist, or private network (VPN / Tailscale etc.). Do not expose the port directly to the internet.**
 
 ## Default shared key: 666666
 
-Change it before use (same key on both sides).
+**The same for everyone in the published build.** Change it to your own key in the UI before use; both sides must match.
+
+- The key only stops others from actively connecting; it cannot prevent passive sniffing on the link. Use a private-network tunnel across the internet.
+
+### Notes
+
+- State files: `.lansync_meta.json` inside the folder, `lansync_state.json` beside the program; deleting them resets conflict detection.
+- Overwritten / deleted files are first moved to `.lansync_backup/<time>/`, they do not vanish directly.
+- Click Allow on the first Windows Firewall prompt, otherwise the peer cannot connect (port 8765).
 
 ## License
 
