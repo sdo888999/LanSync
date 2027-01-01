@@ -51,6 +51,8 @@ python lansync.py sync <文件夹> <对方IP> --only "*.sh" # 只同步 .sh 文�
 **发布版人人相同**，使用前请在界面里改成自己的口令，两边一致即可。
 
 - 口令只能阻止别人主动连接，不能防止链路上的被动窃听；跨公网请走私有网络隧道。
+- 请求带 HMAC 签名 + 一次性随机数防重放，上传内容有哈希校验（关文件哈希时也查）；**v1.12.5 起协议与旧版不兼容，两边必须一起升级。**
+- 还在用默认口令时，界面口令框旁会红字提醒。
 
 ## 说明
 
@@ -147,6 +149,8 @@ version and packages `LanSync.exe`.
 **The same for everyone in the published build.** Change it to your own key in the UI before use; both sides must match.
 
 - The key only stops others from actively connecting; it cannot prevent passive sniffing on the link. Use a private-network tunnel across the internet.
+- Requests carry an HMAC signature plus a one-time nonce against replay, and upload bodies are hash-verified (even with file hashing off). **Since v1.12.5 the protocol is incompatible with older versions — upgrade both sides together.**
+- While the default key is still in use, a red reminder shows next to the key field in the UI.
 
 ### Notes
 

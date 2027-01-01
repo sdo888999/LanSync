@@ -44,12 +44,12 @@
   口令只允许英文、数字和 - _ .（乱码口令会被拒绝并报错），端口 8765 同步 / 8766 发现，
   失败时退出码非 0，方便脚本判断；后台运行时日志立即刷新、不乱码。
 """
-import argparse, collections, fnmatch, hashlib, hmac, http.client, io, json, os, queue, re, shutil, socket
+import argparse, collections, fnmatch, hashlib, hmac, http.client, io, json, os, queue, re, shutil, socket, tempfile
 import logging, logging.handlers, subprocess, sys, threading, time, urllib.parse, uuid
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.12.4"
+VERSION = "1.12.5"
 # ---------- 界面语言 zh / en ----------
 LANG = os.environ.get("LANSYNC_LANG", "zh")
 TR = {
@@ -96,6 +96,7 @@ TR = {
  "找到 ": "Found ", " 台设备": " device(s)", "已恢复历史配置：": "Restored history config: ",
  "服务启动失败（端口被占用？）：": "Service failed to start (port in use?): ",
  "口令不能为空，已恢复默认口令": "Key cannot be empty, restored default key",
+ "⚠ 正在使用默认口令，建议改成自己的": "⚠ Using the default key — change it to your own",
  "无法打开日志文件夹：": "Cannot open log folder: ",
  "✗ 无法同步：": "✗ Cannot sync: ", "两个文件夹不能相同，也不能互相包含":
  "The two folders must not be the same or contain each other",
@@ -237,6 +238,27 @@ def default_excluded(rel):
         return False
     return first in ROOT_EXCLUDE_FILES or any(
         fnmatch.fnmatch(first, p) for p in ROOT_EXCLUDE_PATTERNS)
+def _sign(key, method, path, body_tag=""):
+    """签名覆盖 时间戳|一次性随机数|方法|路径|内容标记，防抓包重放和换内容。
+    body_tag: 小 body 用 sha256，流式上传用文件哈希或 len:<字节数>。"""
+    ts, nonce = str(int(time.time())), uuid.uuid4().hex
+    sig = hmac.new(key.encode(), f"{ts}|{nonce}|{method}|{path}|{body_tag}".encode(),
+                   "sha256").hexdigest()
+    return {"X-Ts": ts, "X-Nonce": nonce, "X-Body": body_tag, "X-Sig": sig}
+
+
+def _body_tag(body, extra):
+    if extra and "X-Body" in extra:
+        return extra["X-Body"]
+    if body is None:
+        return hashlib.sha256(b"").hexdigest()
+    if isinstance(body, (bytes, bytearray)):
+        return hashlib.sha256(bytes(body)).hexdigest()
+    if isinstance(body, io.BytesIO):
+        return hashlib.sha256(body.getvalue()).hexdigest()
+    return "stream"
+
+
 BLOCK = 1 << 20  # 传输块大小 1MB
 MY_ID = uuid.uuid4().hex
 _meta_lock = threading.Lock()
@@ -431,12 +453,22 @@ def scan_dirs(root):
 
 
 def safe(root, rel):
-    """把相对路径解析到同步文件夹内；符号链接/联接指向外面的一律拒绝（防逃逸读写）"""
+    """把相对路径解析到同步文件夹内；符号链接/联接指向外面的一律拒绝（防逃逸读写）。
+    不规范的段（空/./..，Windows 下还有反斜杠/冒号/尾随点空格）直接拒绝，
+    防 ./.ssh、x/../.ssh 这类写法绕过默认排除检查；解析后的真实路径再查一次排除
+    （挡 8.3 短文件名、联接等），备份目录是程序内部用的，放行。"""
+    for x in rel.split("/"):
+        if x in ("", ".", "..") or (os.name == "nt" and ("\\" in x or ":" in x or x[-1] in ". ")):
+            raise ValueError("非法路径")
     base = os.path.realpath(root)
     p = os.path.realpath(os.path.join(base, *rel.split("/")))
     prefix = base if base.endswith(os.sep) else base + os.sep
     if p != base and not p.startswith(prefix):
         raise ValueError("非法路径")
+    if p != base:
+        real_rel = os.path.relpath(p, base).replace(os.sep, "/")
+        if real_rel.split("/")[0].lower() != BACKUP and default_excluded(real_rel):
+            raise ValueError("非法路径")
     return p
 
 
@@ -556,7 +588,7 @@ def _hash_partial(tmp, h):
             h.update(b)
 
 
-def store(root, rel, src, n, mtime, offset=0, total=None, digest=None):
+def store(root, rel, src, n, mtime, offset=0, total=None, digest=None, body_hash=None):
     """把 src 的 n 字节写到目标文件。offset>0 表示续传：接在已有残片后面写。
     中断时保留残片+记录供下次续传；传完校验哈希（有哈希时），不对就删残片报错重传。"""
     if n < 0 or offset < 0 or (total is not None and not 0 <= offset + n <= total):
@@ -564,6 +596,7 @@ def store(root, rel, src, n, mtime, offset=0, total=None, digest=None):
     total = n if total is None else total
     p, tmp = _prepare_tmp(root, rel, offset, total, digest, mtime)
     h = hashlib.blake2b(digest_size=16) if digest else None
+    bh = hashlib.sha256() if body_hash else None  # 本次请求体的哈希，防链路换内容（关文件哈希时也查）
     if h and offset:  # 校验要覆盖整个文件，先把已有残片读进哈希（本地读盘，比重传便宜）
         _hash_partial(tmp, h)
     with open(tmp, "ab" if offset else "wb") as f:
@@ -576,7 +609,12 @@ def store(root, rel, src, n, mtime, offset=0, total=None, digest=None):
             f.write(b)
             if h:
                 h.update(b)
+            if bh:
+                bh.update(b)
             left -= len(b)
+    if bh and bh.hexdigest() != body_hash:
+        _clean_partial(tmp)
+        raise IOError("内容校验失败，传输中被改动，将重新传输")
     if offset + n < total:
         return  # 还没传完（理论上不该发生）：残片留着续传
     if h and h.hexdigest() != digest:
@@ -611,7 +649,7 @@ def put_init(root, rel, total, mtime, digest, ranges):
         _save_ranges(tmp, total, digest, mtime, ranges)
 
 
-def store_range(root, rel, src, n, start, total, mtime, digest):
+def store_range(root, rel, src, n, start, total, mtime, digest, body_hash=None):
     """接收分段上传的一块，写进临时文件对应位置；全部段完成则校验哈希并落盘。
     返回 (是否全部完成, 已收字节数)"""
     if n < 0 or start < 0 or start + n > total:
@@ -619,6 +657,7 @@ def store_range(root, rel, src, n, start, total, mtime, digest):
     p = safe(root, rel)
     tmp = p + TMP
     written = 0
+    bh = hashlib.sha256() if body_hash else None
     with open(tmp, "r+b", buffering=0) as f:
         f.seek(start)
         left = n
@@ -631,6 +670,8 @@ def store_range(root, rel, src, n, start, total, mtime, digest):
                     written += len(buf)
                 raise IOError("连接中断")
             buf += b
+            if bh:
+                bh.update(b)
             left -= len(b)
             if len(buf) >= (8 << 20) or left == 0:  # 攒满 8MB 再落盘，避免小块随机写
                 f.write(buf)
@@ -649,6 +690,19 @@ def store_range(root, rel, src, n, start, total, mtime, digest):
                         _save_ranges(tmp, total, digest, mtime, meta["ranges"])
                     except (OSError, ValueError, KeyError):
                         pass
+    if bh and bh.hexdigest() != body_hash:
+        with _range_lock(root, rel):  # 这段内容不可信，进度退回段首，下次重传
+            try:
+                with open(tmp + ".json", encoding="utf-8") as f:
+                    ranges = json.load(f)["ranges"]
+                for r in ranges:
+                    if r[0] <= start < r[1]:
+                        r[2] = min(r[2], start - r[0])
+                        break
+                _save_ranges(tmp, total, digest, mtime, ranges)
+            except (OSError, ValueError, KeyError):
+                pass
+        raise IOError("内容校验失败，传输中被改动，将重新传输")
     with _range_lock(root, rel):
         with open(tmp + ".json", encoding="utf-8") as f:
             meta = json.load(f)
@@ -988,11 +1042,8 @@ class HttpBackend:
     close = _drop
 
     def _req(self, method, path, body=None, extra=None, timeout=180, ok=(200,)):
-        h = {}
-        ts = str(int(time.time()))  # 口令本身不上网，只发送签名
-        h["X-Ts"] = ts
-        h["X-Sig"] = hmac.new(self.key.encode(), f"{ts}|{method}|{path}".encode(), "sha256").hexdigest()
-        h.update(extra or {})
+        h = _sign(self.key, method, path, _body_tag(body, extra))  # 口令本身不上网，只发送签名
+        h.update({k: v for k, v in (extra or {}).items() if k != "X-Body"})
         c = getattr(self.tl, "c", None)
         if c is None:
             c = self.tl.c = FastConn(self.host, self.port, timeout=timeout)
@@ -1032,15 +1083,15 @@ class HttpBackend:
         """下载 [start, end] 区间（分段并行用）：裸 socket 收发，绕开 http.client 缓冲层。
         对方不支持区间请求时抛 ResumeMismatch。"""
         path = "/file?p=" + urllib.parse.quote(rel)
-        ts = str(int(time.time()))
-        sig = hmac.new(self.key.encode(), f"{ts}|GET|{path}".encode(), "sha256").hexdigest()
+        sh = _sign(self.key, "GET", path, _body_tag(None, None))
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         # 不手动设收发缓冲：Windows 上手动设会关掉窗口自动调优，反而卡速
         sock.settimeout(180)
         sock.connect((self.host, self.port))
         req = (f"GET {path} HTTP/1.1\r\nHost: {self.host}:{self.port}\r\n"
-               f"Range: bytes={start}-{end}\r\nX-Ts: {ts}\r\nX-Sig: {sig}\r\n"
+               f"Range: bytes={start}-{end}\r\nX-Ts: {sh['X-Ts']}\r\nX-Nonce: {sh['X-Nonce']}\r\n"
+               f"X-Body: {sh['X-Body']}\r\nX-Sig: {sh['X-Sig']}\r\n"
                f"Connection: close\r\n\r\n")
         sock.sendall(req.encode())
         buf = b""
@@ -1069,7 +1120,41 @@ class HttpBackend:
         q = f"/put?p={urllib.parse.quote(rel)}&m={mtime}&off={offset}&total={n if total is None else total}"
         if digest:
             q += f"&h={digest}"
-        self._req("PUT", q, src, {"Content-Length": str(n)}).read()
+        # 内容标记一律是请求体 sha256：本地文件预读一遍算哈希再倒回；
+        # 转发流（不可倒回）先落临时文件，边落边算，发送时不再重复计数
+        f = getattr(src, "f", src)
+        tag, spool = None, None
+        try:
+            pos = f.tell()
+            h = hashlib.sha256()
+            left = n
+            while left > 0:
+                b = f.read(min(BLOCK, left))
+                if not b:
+                    break
+                h.update(b)
+                left -= len(b)
+            f.seek(pos)
+            tag = h.hexdigest()
+        except (OSError, AttributeError, ValueError):
+            spool = tempfile.TemporaryFile()
+            h = hashlib.sha256()
+            left = n
+            while left > 0:
+                b = src.read(min(BLOCK, left))
+                if not b:
+                    break
+                spool.write(b)
+                h.update(b)
+                left -= len(b)
+            spool.seek(0)
+            tag = h.hexdigest()
+        try:
+            self._req("PUT", q, spool if spool is not None else src,
+                      {"Content-Length": str(n), "X-Body": tag}).read()
+        finally:
+            if spool is not None:
+                spool.close()
 
     def partial_ranges(self, rel, total, digest, mtime):
         """问对方分段残片各段进度；对方旧版没有接口 -> 抛 ResumeMismatch"""
@@ -1096,14 +1181,24 @@ class HttpBackend:
                 f"&total={total}&m={mtime}")
         if digest:
             path += f"&h={digest}"
-        ts = str(int(time.time()))
-        sig = hmac.new(self.key.encode(), f"{ts}|PUT|{path}".encode(), "sha256").hexdigest()
+        pos = fi.tell()  # 预读本段算请求体哈希，再倒回发送
+        h = hashlib.sha256()
+        left = length
+        while left > 0:
+            b = fi.read(min(BLOCK, left))
+            if not b:
+                break
+            h.update(b)
+            left -= len(b)
+        fi.seek(pos)
+        sh = _sign(self.key, "PUT", path, h.hexdigest())
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         sock.settimeout(180)
         sock.connect((self.host, self.port))
         head = (f"PUT {path} HTTP/1.1\r\nHost: {self.host}:{self.port}\r\n"
-                f"Content-Length: {length}\r\nX-Ts: {ts}\r\nX-Sig: {sig}\r\n"
+                f"Content-Length: {length}\r\nX-Ts: {sh['X-Ts']}\r\nX-Nonce: {sh['X-Nonce']}\r\n"
+                f"X-Body: {sh['X-Body']}\r\nX-Sig: {sh['X-Sig']}\r\n"
                 f"Connection: close\r\n\r\n")
         sock.sendall(head.encode())
         left = length
@@ -1197,13 +1292,32 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    _nonces = {}  # 已用随机数 -> 过期时间，防抓包重放（5 分钟窗口内只认一次）
+    _nonce_lock = threading.Lock()
+
     def _ok(self):
-        ts, sig = self.headers.get("X-Ts", ""), self.headers.get("X-Sig", "")
+        ts = self.headers.get("X-Ts", "")
+        nonce = self.headers.get("X-Nonce", "")
+        body_tag = self.headers.get("X-Body", "")
+        sig = self.headers.get("X-Sig", "")
         want = hmac.new((self.key or DEFAULT_KEY).encode(),
-                        f"{ts}|{self.command}|{self.path}".encode(), "sha256").hexdigest()
-        if not (ts.isdigit() and abs(time.time() - int(ts)) < 300 and hmac.compare_digest(sig, want)):
+                        f"{ts}|{nonce}|{self.command}|{self.path}|{body_tag}".encode(),
+                        "sha256").hexdigest()
+        if not (ts.isdigit() and nonce and abs(time.time() - int(ts)) < 300
+                and hmac.compare_digest(sig, want)):
             self.send_error(403, "bad key")
             return None
+        if self.command == "PUT" and not re.fullmatch(r"[0-9a-f]{64}", body_tag):
+            self.send_error(403, "body hash required")
+            return None
+        now = time.time()
+        with Handler._nonce_lock:
+            for k in [k for k, exp in Handler._nonces.items() if exp < now]:
+                del Handler._nonces[k]
+            if nonce in Handler._nonces or len(Handler._nonces) > 100000:
+                self.send_error(403, "replay")
+                return None
+            Handler._nonces[nonce] = now + 300
         u = urllib.parse.urlparse(self.path)
         return u.path, urllib.parse.parse_qs(u.query)
 
@@ -1337,21 +1451,29 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/speedup":  # 内置测速（上传）：收数据丢弃，不写盘
                 n = int(self.headers["Content-Length"])
                 left = n
+                bh = hashlib.sha256()
                 while left > 0:
                     b = self.rfile.read1(min(LOCAL_BLOCK, left))
                     if not b:
                         break
+                    bh.update(b)
                     left -= len(b)
+                if bh.hexdigest() != self.headers.get("X-Body", ""):
+                    return self.send_error(403, "body mismatch")
             elif path == "/put_init":
                 n = int(self.headers["Content-Length"])
-                body = json.loads(self.rfile.read(n))
+                raw = self.rfile.read(n)
+                if hashlib.sha256(raw).hexdigest() != self.headers.get("X-Body", ""):
+                    return self.send_error(403, "body mismatch")
+                body = json.loads(raw)
                 put_init(self.root, q["p"][0], int(q["total"][0]), int(q["m"][0]),
                          q.get("h", [None])[0], [list(r) for r in body["ranges"]])
             elif path == "/put_range":
                 n = int(self.headers["Content-Length"])
                 done, have = store_range(self.root, q["p"][0], self.rfile, n,
                                          int(q["start"][0]), int(q["total"][0]),
-                                         int(q["m"][0]), q.get("h", [None])[0])
+                                         int(q["m"][0]), q.get("h", [None])[0],
+                                         body_hash=self.headers.get("X-Body", ""))
                 b = json.dumps({"done": done, "have": have}).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(b)))
@@ -1366,7 +1488,8 @@ class Handler(BaseHTTPRequestHandler):
                 store(self.root, q["p"][0], self.rfile, n, mtime,
                       int(q.get("off", ["0"])[0]),
                       int(q["total"][0]) if "total" in q else None,
-                      q.get("h", [None])[0])
+                      q.get("h", [None])[0],
+                      body_hash=self.headers.get("X-Body", ""))
             else:
                 return self.send_error(404)
         except ResumeMismatch:
@@ -2594,6 +2717,14 @@ def gui():
     ent_key.bind("<Return>", lambda _: apply())
     ttk.Button(r2, text="应用", command=apply).pack(side="left")
     ttk.Label(r2, text="（两边需一致；传输不加密，请走私有网络/白名单）").pack(side="left", padx=6)
+    lbl_key_warn = tk.Label(r2, text="", fg="#c0392b")
+    lbl_key_warn.pack(side="left", padx=6)
+
+    def refresh_key_warn(*_):
+        lbl_key_warn.config(
+            text=tr("⚠ 正在使用默认口令，建议改成自己的") if key.get() == DEFAULT_KEY else "")
+    key.trace_add("write", refresh_key_warn)
+    refresh_key_warn()
 
     r3 = ttk.Frame(left); r3.pack(fill="x", **p)
     ttk.Label(r3, text="对方").pack(side="left")
@@ -2819,12 +2950,16 @@ def speed_test(peer, key=DEFAULT_KEY, conns=16, mb=512, up=False):
     def one_up(i):
         try:
             path = "/speedup"
-            ts = str(int(time.time()))
-            sig = hmac.new(key.encode(), f"{ts}|PUT|{path}".encode(), "sha256").hexdigest()
+            zh = hashlib.sha256()
+            for _ in range(per // NET_BLOCK):
+                zh.update(bytes(NET_BLOCK))
+            zh.update(bytes(per % NET_BLOCK))
+            sh = _sign(key, "PUT", path, zh.hexdigest())
             sock = socket.create_connection((host, port), timeout=30)
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             sock.sendall((f"PUT {path} HTTP/1.1\r\nHost: {host}:{port}\r\n"
-                          f"Content-Length: {per}\r\nX-Ts: {ts}\r\nX-Sig: {sig}\r\n"
+                          f"Content-Length: {per}\r\nX-Ts: {sh['X-Ts']}\r\nX-Nonce: {sh['X-Nonce']}\r\n"
+                          f"X-Body: {sh['X-Body']}\r\nX-Sig: {sh['X-Sig']}\r\n"
                           f"Connection: close\r\n\r\n").encode())
             block = bytes(NET_BLOCK)
             left = per
@@ -2841,12 +2976,12 @@ def speed_test(peer, key=DEFAULT_KEY, conns=16, mb=512, up=False):
     def one(i):
         try:
             path = f"/speed?n={per}"
-            ts = str(int(time.time()))
-            sig = hmac.new(key.encode(), f"{ts}|GET|{path}".encode(), "sha256").hexdigest()
+            sh = _sign(key, "GET", path, _body_tag(None, None))
             sock = socket.create_connection((host, port), timeout=30)
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             sock.sendall((f"GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\n"
-                          f"X-Ts: {ts}\r\nX-Sig: {sig}\r\nConnection: close\r\n\r\n").encode())
+                          f"X-Ts: {sh['X-Ts']}\r\nX-Nonce: {sh['X-Nonce']}\r\n"
+                          f"X-Body: {sh['X-Body']}\r\nX-Sig: {sh['X-Sig']}\r\nConnection: close\r\n\r\n").encode())
             buf = b""
             while b"\r\n\r\n" not in buf:
                 buf += sock.recv(65536)
