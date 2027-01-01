@@ -96,7 +96,7 @@ TR = {
  "找到 ": "Found ", " 台设备": " device(s)", "已恢复历史配置：": "Restored history config: ",
  "服务启动失败（端口被占用？）：": "Service failed to start (port in use?): ",
  "口令不能为空，已恢复默认口令": "Key cannot be empty, restored default key",
- "⚠ 正在使用默认口令，建议改成自己的": "⚠ Using the default key — change it to your own",
+ "⚠ 正在使用默认口令：666666": "⚠ Using the default key: 666666",
  "无法打开日志文件夹：": "Cannot open log folder: ",
  "✗ 无法同步：": "✗ Cannot sync: ", "两个文件夹不能相同，也不能互相包含":
  "The two folders must not be the same or contain each other",
@@ -2723,7 +2723,7 @@ def gui():
 
     def refresh_key_warn(*_):
         lbl_key_warn.config(
-            text=tr("⚠ 正在使用默认口令，建议改成自己的") if key.get() == DEFAULT_KEY else "")
+            text=tr("⚠ 正在使用默认口令：666666") if key.get() == DEFAULT_KEY else "")
     key.trace_add("write", refresh_key_warn)
     refresh_key_warn()
 
