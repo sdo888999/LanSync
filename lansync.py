@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LanSync v1.12.3 - 轻量文件同步（局域网 / 互联网设备 / 本地文件夹，仅依赖 Python 标准库）
+"""LanSync v1.12.6 (Crystal UI) - 轻量文件同步（局域网 / 互联网设备 / 本地文件夹，仅依赖 Python 标准库）
 
 比较规则：内容哈希（blake2b）+ 文件大小 + 修改时间。哈希有缓存（同步文件夹里的
   .lansync_meta.json，同时保存该文件夹的固定 ID），文件没变就不重算，只有第一次扫描慢。
@@ -88,7 +88,6 @@ TR = {
  "从机多余的文件会被删除（旧版本先放进备份）。": "Extra files on the slave will be deleted (old versions backed up first).",
  "从机多余的文件保留不动。": "Extra files on the slave are kept.",
  "（尚未选择）": "(not selected)",
- # 日志短语
  "提示：传输不加密，请在局域网/私有网络/白名单环境中使用，勿直接暴露公网":
  "Note: transfer is NOT encrypted. Use on LAN / private network / allowlist only, never expose to the public internet",
  "日志目录：": "log folder: ", "本机服务已就绪：": "Local service ready: ", "，目录 ": ", folder ",
@@ -195,27 +194,20 @@ def tr(s):
     return s
 
 HTTP_PORT, DISC_PORT = 8765, 8766
-DEFAULT_KEY = "666666"  # 默认口令（不允许空口令）；两边需一致，建议改成自己的
-KEY_RE = re.compile(r"^[A-Za-z0-9._-]+$")  # 与 lsync 菜单脚本一致：乱码/中文/空格口令不接受
-
+DEFAULT_KEY = "666666"
+KEY_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 def valid_key(key):
     return bool(KEY_RE.match(key or ""))
 
-
-# 终端编码不是 UTF-8 时（Linux 的 C/POSIX locale、Windows 控制台）中文日志容易乱码甚至报错，
-# 统一把标准输出/错误切到 UTF-8，无法编码的字符替换显示，不让程序崩。
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding="utf-8", errors="replace")
     except Exception:
         pass
-BACKUP, TMP, TOL = ".lansync_backup", ".lansync_tmp", 2  # TOL: 时间容差(秒)
-TMPMETA = ".lansync_tmp.json"  # 续传记录：临时文件是哪个版本、已传多少（与 .lansync_tmp 成对出现）
-META = ".lansync_meta.json"  # 同步文件夹内：文件夹固定 ID + 哈希缓存（不同步它本身）
-# 默认不同步（仅同步文件夹根目录下，大小写不敏感）：程序运行时产生的文件/目录、
-# 程序本身，以及 Linux 家目录的本机文件（同步 /root 时不碰它们）。
-# 子文件夹里的同名项不受影响（如 sub/logs 照常同步）。
+BACKUP, TMP, TOL = ".lansync_backup", ".lansync_tmp", 2
+TMPMETA = ".lansync_tmp.json"
+META = ".lansync_meta.json"
 ROOT_EXCLUDE_FILES = {META, "lansync_settings.json", "lansync_state.json", ".gitignore",
                       ".bash_history", ".bashrc", ".lesshst", ".profile",
                       ".lsync.conf", ".lsync.log", ".lsync-server.log",
@@ -223,11 +215,9 @@ ROOT_EXCLUDE_FILES = {META, "lansync_settings.json", "lansync_state.json", ".git
                       "lansync.exe", "lansync.py", "lsync.sh",
                       os.path.basename(sys.argv[0]).lower(),
                       os.path.basename(__file__).lower()}
-# 带版本号的程序副本也默认不同步（如 lansync_v1.10.8.py、lsync_v1.6.sh）
 ROOT_EXCLUDE_PATTERNS = ("lansync_v*.py", "lsync_v*.sh")
 ROOT_EXCLUDE_DIRS = {"logs", "sync_folder", ".git", "__pycache__",
                      ".ssh", ".config", ".lsync", BACKUP}
-
 
 def default_excluded(rel):
     parts = rel.split("/")
@@ -238,14 +228,12 @@ def default_excluded(rel):
         return False
     return first in ROOT_EXCLUDE_FILES or any(
         fnmatch.fnmatch(first, p) for p in ROOT_EXCLUDE_PATTERNS)
+
 def _sign(key, method, path, body_tag=""):
-    """签名覆盖 时间戳|一次性随机数|方法|路径|内容标记，防抓包重放和换内容。
-    body_tag: 小 body 用 sha256，流式上传用文件哈希或 len:<字节数>。"""
     ts, nonce = str(int(time.time())), uuid.uuid4().hex
     sig = hmac.new(key.encode(), f"{ts}|{nonce}|{method}|{path}|{body_tag}".encode(),
                    "sha256").hexdigest()
     return {"X-Ts": ts, "X-Nonce": nonce, "X-Body": body_tag, "X-Sig": sig}
-
 
 def _body_tag(body, extra):
     if extra and "X-Body" in extra:
@@ -258,8 +246,7 @@ def _body_tag(body, extra):
         return hashlib.sha256(body.getvalue()).hexdigest()
     return "stream"
 
-
-BLOCK = 1 << 20  # 传输块大小 1MB
+BLOCK = 1 << 20
 MY_ID = uuid.uuid4().hex
 _meta_lock = threading.Lock()
 ICON_PNG_B64 = (
@@ -323,8 +310,7 @@ ICON_PNG_B64 = (
     "+mv2rFzVm93TUD2NLdHSfevpMXtWrup1zp+mzq/BiJNcFEgY2lqF8kpka4yEoZVcFGDEqfNrnPOn7Vm5qpeeHjMWfFUaE1PmJAA6"
     "L7loiVN/tnjehPqjQNpS03qlfECs2esqOoSYzWpYY8Xcs/vrt6cfT9dhGUt7BzDR5/Pvf3/LsHN5KRZVC/ErQgBSDFULBWm1tvTC"
     "Lbc09fn8/wOGRsXVschLpwAAAABJRU5ErkJggg=="
-)  # 内嵌图标（青色双箭头），窗口/任务栏不再是 Tk 蓝羽毛
-
+)
 
 # ---------- 文件工具 ----------
 def _load_meta(root):
@@ -338,9 +324,7 @@ def _load_meta(root):
         pass
     return {"cache": {}}
 
-
 def _save_meta(root, meta):
-    """原子写入；文件夹不可写时静默放弃（下次扫描重算哈希，ID 退回按路径识别）"""
     tmp = os.path.join(root, META + TMP)
     try:
         with open(tmp, "w", encoding="utf-8") as f:
@@ -354,10 +338,7 @@ def _save_meta(root, meta):
             pass
         return False
 
-
 def folder_id(root):
-    """同步文件夹的固定 ID（存在 .lansync_meta.json）：IP 变了、文件夹改名了，基准状态都还能对上。
-    写不进去时返回 None，调用方退回用 IP/路径识别。"""
     with _meta_lock:
         meta = _load_meta(root)
         if meta.get("id"):
@@ -365,10 +346,7 @@ def folder_id(root):
         meta["id"] = uuid.uuid4().hex
         return meta["id"] if _save_meta(root, meta) else None
 
-
 def _file_hash(p, st, cache, rel):
-    """内容哈希（blake2b-128）。缓存命中条件：大小 + 修改时间(纳秒) + 文件标识(ino) 全相同；
-    ino 能识别"内容换了但大小和修改时间被还原"的文件替换。刚修改过的文件不信任缓存（防时间粒度粗）。"""
     ent = cache.get(rel)
     if (isinstance(ent, list) and len(ent) == 5 and ent[0] == st.st_size and ent[1] == st.st_mtime_ns
             and ent[2] == st.st_ino and (st.st_ino or st.st_mtime_ns + 2_000_000_000 < ent[4])):
@@ -385,14 +363,12 @@ def _file_hash(p, st, cache, rel):
     except OSError:
         return None
     if (st2.st_size, st2.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
-        return None  # 读的过程中文件被改了：这次哈希不可信，退回时间+大小比较
+        return None
     digest = h.hexdigest()
     cache[rel] = [st.st_size, st.st_mtime_ns, st.st_ino, digest, time.time_ns()]
     return digest
 
-
 def scan(root, use_hash=True):
-    """返回 {相对路径: [大小, 修改时间(秒), 内容哈希或 None]}（v1.4 的清单只有前两项，读取时兼容）"""
     out = {}
     with _meta_lock:
         meta = _load_meta(root)
@@ -406,7 +382,6 @@ def scan(root, use_hash=True):
                        and not (d == root and x.lower() in ROOT_EXCLUDE_DIRS)]
             for f in files:
                 if f.endswith((TMP, TMPMETA)):
-                    # 续传残片不参与同步；超过 7 天没续上的自动清理，免得占地方
                     try:
                         p0 = os.path.join(d, f)
                         if time.time() - os.path.getmtime(p0) > 7 * 86400:
@@ -419,7 +394,7 @@ def scan(root, use_hash=True):
                 p = os.path.join(d, f)
                 if os.path.islink(p) and not os.path.realpath(p).startswith(
                         os.path.realpath(root) + os.sep):
-                    continue  # 指向文件夹外面的链接不参与同步
+                    continue
                 try:
                     st = os.stat(p)
                 except OSError:
@@ -431,7 +406,7 @@ def scan(root, use_hash=True):
                     digest = _file_hash(p, st, cache, rel)
                     dirty = dirty or cache.get(rel) is not before
                 out[rel] = [st.st_size, int(st.st_mtime), digest]
-        if use_hash:  # 清掉已不存在文件的缓存条目，避免缓存无限长大
+        if use_hash:
             stale = [k for k in cache if k not in out]
             for k in stale:
                 del cache[k]
@@ -440,9 +415,7 @@ def scan(root, use_hash=True):
             _save_meta(root, meta)
     return out
 
-
 def scan_dirs(root):
-    """所有子目录相对路径（空目录也要同步；备份目录和符号链接目录除外）"""
     out = []
     for d, dirs, _ in os.walk(root):
         dirs[:] = [x for x in dirs if x != BACKUP and not os.path.islink(os.path.join(d, x))
@@ -451,12 +424,7 @@ def scan_dirs(root):
             out.append(os.path.relpath(os.path.join(d, x), root).replace(os.sep, "/"))
     return out
 
-
 def safe(root, rel):
-    """把相对路径解析到同步文件夹内；符号链接/联接指向外面的一律拒绝（防逃逸读写）。
-    不规范的段（空/./..，Windows 下还有反斜杠/冒号/尾随点空格）直接拒绝，
-    防 ./.ssh、x/../.ssh 这类写法绕过默认排除检查；解析后的真实路径再查一次排除
-    （挡 8.3 短文件名、联接等），备份目录是程序内部用的，放行。"""
     for x in rel.split("/"):
         if x in ("", ".", "..") or (os.name == "nt" and ("\\" in x or ":" in x or x[-1] in ". ")):
             raise ValueError("非法路径")
@@ -471,11 +439,8 @@ def safe(root, rel):
             raise ValueError("非法路径")
     return p
 
-
 def parse_ignore(text):
-    """忽略规则：逗号或换行分隔。debug/ 表示任意层级名为 debug 的目录；*.tmp 按名称匹配；# 开头为注释"""
     return [x.strip() for x in re.split(r"[,\n]", text or "") if x.strip() and not x.strip().startswith("#")]
-
 
 def load_ignore_file(folder):
     try:
@@ -484,9 +449,7 @@ def load_ignore_file(folder):
     except OSError:
         return []
 
-
 def ignored(rel, pats):
-    """debug/ 任意层级目录；*.tmp 按名称；foo/bar 或 foo/bar/ 匹配该路径及其下所有文件"""
     parts = rel.split("/")
     for p in pats:
         if p.endswith("/") and "/" not in p[:-1]:
@@ -501,32 +464,26 @@ def ignored(rel, pats):
             return True
     return False
 
-
 def trash(root, rel):
-    """把文件移进备份目录（用于覆盖和删除）"""
     p = safe(root, rel)
     if os.path.isfile(p):
         bp = safe(root, f"{BACKUP}/{time.strftime('%Y%m%d-%H%M%S')}/{rel}")
         os.makedirs(os.path.dirname(bp), exist_ok=True)
         n = 1
-        while os.path.exists(bp):  # 同一秒内多次覆盖同一文件：备份不互相顶掉
+        while os.path.exists(bp):
             bp = safe(root, f"{BACKUP}/{time.strftime('%Y%m%d-%H%M%S')}/{rel}.{n}")
             n += 1
         shutil.move(p, bp)
 
-
 class ResumeMismatch(IOError):
-    """续传位置对不上（残片被动过/版本变了）：调用方应从头重传"""
-
+    pass
 
 def _partial_match(meta, total, digest, mtime):
-    """残片记录与这次要传的版本是否同一份：大小必须相同；有哈希比哈希，没哈希比修改时间"""
     if not isinstance(meta, dict) or meta.get("total") != total:
         return False
     if digest and meta.get("hash"):
         return meta["hash"] == digest
     return meta.get("mtime") == mtime
-
 
 def _clean_partial(tmp):
     for x in (tmp, tmp + ".json"):
@@ -535,9 +492,7 @@ def _clean_partial(tmp):
         except OSError:
             pass
 
-
 def partial_info(root, rel, total, digest, mtime):
-    """目标处已有的续传残片有多少字节可用；版本对不上或记录缺失则清掉残片，返回 0"""
     tmp = safe(root, rel) + TMP
     try:
         with open(tmp + ".json", encoding="utf-8") as f:
@@ -549,13 +504,11 @@ def partial_info(root, rel, total, digest, mtime):
     if not _partial_match(meta, total, digest, mtime) or have > total:
         _clean_partial(tmp)
         return 0
-    if meta.get("ranges"):  # 分段下载残片：临时文件已预分配，实际进度看各段记录
+    if meta.get("ranges"):
         return sum(r[2] for r in meta["ranges"])
     return have
 
-
 def _prepare_tmp(root, rel, offset, total, digest, mtime):
-    """准备目标临时文件：续传时核对残片，新传时先写续传记录。返回 (目标路径, 临时路径)"""
     p = safe(root, rel)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     tmp = p + TMP
@@ -563,11 +516,9 @@ def _prepare_tmp(root, rel, offset, total, digest, mtime):
         if partial_info(root, rel, total, digest, mtime) != offset:
             raise ResumeMismatch("续传位置对不上")
     else:
-        # 先写续传记录再写数据：中途断电/崩溃，残片也能被认出来
         with open(tmp + ".json", "w", encoding="utf-8") as f:
             json.dump({"total": total, "hash": digest, "mtime": mtime}, f)
     return p, tmp
-
 
 def _finalize_tmp(root, rel, p, tmp, mtime):
     trash(root, rel)
@@ -578,7 +529,6 @@ def _finalize_tmp(root, rel, p, tmp, mtime):
     except OSError:
         pass
 
-
 def _hash_partial(tmp, h):
     with open(tmp, "rb") as f:
         while True:
@@ -587,24 +537,20 @@ def _hash_partial(tmp, h):
                 break
             h.update(b)
 
-
 def store(root, rel, src, n, mtime, offset=0, total=None, digest=None, body_hash=None):
-    """把 src 的 n 字节写到目标文件。offset>0 表示续传：接在已有残片后面写。
-    中断时保留残片+记录供下次续传；传完校验哈希（有哈希时），不对就删残片报错重传。"""
     if n < 0 or offset < 0 or (total is not None and not 0 <= offset + n <= total):
         raise ValueError("非法传输参数")
     total = n if total is None else total
     p, tmp = _prepare_tmp(root, rel, offset, total, digest, mtime)
     h = hashlib.blake2b(digest_size=16) if digest else None
-    bh = hashlib.sha256() if body_hash else None  # 本次请求体的哈希，防链路换内容（关文件哈希时也查）
-    if h and offset:  # 校验要覆盖整个文件，先把已有残片读进哈希（本地读盘，比重传便宜）
+    bh = hashlib.sha256() if body_hash else None
+    if h and offset:
         _hash_partial(tmp, h)
     with open(tmp, "ab" if offset else "wb") as f:
         left = n
         while left > 0:
             b = src.read(min(BLOCK, left))
             if not b:
-                # 残片保留续传；报出已收到多少，方便判断是链路反复断还是卡在同一位置
                 raise IOError(f"连接中断（已收到 {hsize(offset + n - left)} / {hsize(total)}）")
             f.write(b)
             if h:
@@ -616,29 +562,24 @@ def store(root, rel, src, n, mtime, offset=0, total=None, digest=None, body_hash
         _clean_partial(tmp)
         raise IOError("内容校验失败，传输中被改动，将重新传输")
     if offset + n < total:
-        return  # 还没传完（理论上不该发生）：残片留着续传
+        return
     if h and h.hexdigest() != digest:
         _clean_partial(tmp)
         raise IOError("哈希校验失败，文件已损坏或传输中被改动，将重新传输")
     _finalize_tmp(root, rel, p, tmp, mtime)
 
-
 _range_locks = {}
 _range_locks_guard = threading.Lock()
-
 
 def _range_lock(root, rel):
     with _range_locks_guard:
         return _range_locks.setdefault(os.path.join(root, rel), threading.Lock())
 
-
 def _save_ranges(tmp, total, digest, mtime, ranges):
     with open(tmp + ".json", "w", encoding="utf-8") as f:
         json.dump({"total": total, "hash": digest, "mtime": mtime, "ranges": ranges}, f)
 
-
 def put_init(root, rel, total, mtime, digest, ranges):
-    """分段上传开始/续传：预分配临时文件，记录各段进度"""
     p = safe(root, rel)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     tmp = p + TMP
@@ -648,10 +589,7 @@ def put_init(root, rel, total, mtime, digest, ranges):
                 f.truncate(total)
         _save_ranges(tmp, total, digest, mtime, ranges)
 
-
 def store_range(root, rel, src, n, start, total, mtime, digest, body_hash=None):
-    """接收分段上传的一块，写进临时文件对应位置；全部段完成则校验哈希并落盘。
-    返回 (是否全部完成, 已收字节数)"""
     if n < 0 or start < 0 or start + n > total:
         raise ValueError("非法传输参数")
     p = safe(root, rel)
@@ -665,7 +603,7 @@ def store_range(root, rel, src, n, start, total, mtime, digest, body_hash=None):
         while left > 0:
             b = src.read1(min(LOCAL_BLOCK, left)) if hasattr(src, "read1") else src.read(min(LOCAL_BLOCK, left))
             if not b:
-                if buf:  # 中断时已收到的也落盘，续传少传一点
+                if buf:
                     f.write(buf)
                     written += len(buf)
                 raise IOError("连接中断")
@@ -673,12 +611,11 @@ def store_range(root, rel, src, n, start, total, mtime, digest, body_hash=None):
             if bh:
                 bh.update(b)
             left -= len(b)
-            if len(buf) >= (8 << 20) or left == 0:  # 攒满 8MB 再落盘，避免小块随机写
+            if len(buf) >= (8 << 20) or left == 0:
                 f.write(buf)
                 written += len(buf)
                 buf.clear()
             if written % (8 << 20) < LOCAL_BLOCK and left > 0:
-                # 每收满约 8MB 记一次段进度：长连接中断后也能从这里续
                 with _range_lock(root, rel):
                     try:
                         with open(tmp + ".json", encoding="utf-8") as mf:
@@ -691,7 +628,7 @@ def store_range(root, rel, src, n, start, total, mtime, digest, body_hash=None):
                     except (OSError, ValueError, KeyError):
                         pass
     if bh and bh.hexdigest() != body_hash:
-        with _range_lock(root, rel):  # 这段内容不可信，进度退回段首，下次重传
+        with _range_lock(root, rel):
             try:
                 with open(tmp + ".json", encoding="utf-8") as f:
                     ranges = json.load(f)["ranges"]
@@ -724,16 +661,10 @@ def store_range(root, rel, src, n, start, total, mtime, digest, body_hash=None):
         _finalize_tmp(root, rel, p, tmp, mtime)
         return True, have
 
-
-LOCAL_BLOCK = 4 << 20       # 本地复制缓冲区 4MB
-PIPELINE_MIN = 32 << 20     # 本地大文件走读写流水线的门槛
-
+LOCAL_BLOCK = 4 << 20
+PIPELINE_MIN = 32 << 20
 
 def local_copy(src_root, dst_root, rel, mtime, stop, total, digest, have, cb):
-    """本地文件夹之间的快速复制（借 FastCopy 的思路）：
-    大文件读写流水线（读线程+写线程重叠、4MB 缓冲、哈希在读线程里顺手算）；
-    小文件简单循环；无哈希时走系统原生复制（Windows CopyFile2 / Linux sendfile）。
-    断点续传、停止保留残片、传完哈希校验与网络传输一致。cb(n) 报告已写字节。"""
     src_p = safe(src_root, rel)
     p, tmp = _prepare_tmp(dst_root, rel, have, total, digest, mtime)
     if digest is None and have == 0:
@@ -810,7 +741,6 @@ def local_copy(src_root, dst_root, rel, mtime, stop, total, digest, have, cb):
         raise IOError("哈希校验失败，文件已损坏或复制中被改动，将重新传输")
     _finalize_tmp(dst_root, rel, p, tmp, mtime)
 
-
 # ---------- 进度与速度 ----------
 def hsize(n):
     n = float(n)
@@ -819,16 +749,12 @@ def hsize(n):
             return f"{n:.0f} {u}" if u == "B" else f"{n:.1f} {u}"
         n /= 1024
 
-
 def fmt_time(sec):
     m, s = divmod(int(sec), 60)
     h, m = divmod(m, 60)
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m:02d}:{s:02d}"
 
-
 class Meter:
-    """线程安全的进度统计：总量、已传、正在传的文件"""
-
     def __init__(self):
         self.lock = threading.Lock()
         self.running, self.summary = False, ""
@@ -866,10 +792,7 @@ class Meter:
                         total=self.total, done=self.done, t0=self.t0,
                         active=[(r, d, s) for r, (d, s) in list(self.active.items())[:8]])
 
-
 class Speed:
-    """最近 2 秒的实时速度"""
-
     def __init__(self):
         self.h = collections.deque()
 
@@ -881,16 +804,12 @@ class Speed:
         t0, d0 = self.h[0]
         return max(0.0, (done - d0) / (now - t0)) if now - t0 > 0.1 else 0.0
 
-
 def progress_text(s, v):
     total, done = s["total"], s["done"]
     eta = fmt_time((total - done) / v) if v > 1024 and total > done else "--:--"
     return f"文件 {s['fdone']}/{s['files']}  ·  {hsize(done)} / {hsize(total)}  ·  {hsize(v)}/s  ·  剩余 {eta}"
 
-
 class Counting:
-    """包装读取流：统计字节数，并支持随时中止"""
-
     def __init__(self, f, cb, stop=None):
         self.f, self.cb, self.stop = f, cb, stop
 
@@ -901,7 +820,6 @@ class Counting:
         if b:
             self.cb(len(b))
         return b
-
 
 # ---------- 后端：本地文件夹 / 远程设备 ----------
 class DirBackend:
@@ -920,7 +838,6 @@ class DirBackend:
         return scan(self.root, self.use_hash)
 
     def get(self, rel, offset=0):
-        """返回 (流, 剩余字节数, 实际起始位置)；源文件变小了就从头给"""
         p = safe(self.root, rel)
         size = os.path.getsize(p)
         if offset > size:
@@ -942,7 +859,7 @@ class DirBackend:
         os.makedirs(safe(self.root, rel), exist_ok=True)
 
     def rmdir(self, rel):
-        os.rmdir(safe(self.root, rel))  # 只删空目录，非空会报错由调用方忽略
+        os.rmdir(safe(self.root, rel))
 
     def delete(self, rel):
         trash(self.root, rel)
@@ -950,16 +867,12 @@ class DirBackend:
     def close(self):
         pass
 
-
 class FastConn(http.client.HTTPConnection):
     def connect(self):
         super().connect()
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
-
 class _Resp:
-    """下载流：没读完就关闭时丢弃连接，避免长连接状态错乱"""
-
     def __init__(self, r, n, drop):
         self.r, self.left, self.drop = r, n, drop
 
@@ -972,9 +885,7 @@ class _Resp:
         if self.left > 0:
             self.drop()
 
-
 class _RawStream:
-    """裸 socket 下载流：read 直接 recv，绕开 http.client 的缓冲层"""
     def __init__(self, sock, left, buf=b""):
         self.sock, self.left, self.buf = sock, left, buf
 
@@ -990,7 +901,6 @@ class _RawStream:
         return b
 
     def read_into(self, view):
-        """直接 recv 进调用方的缓冲（memoryview），零复制；返回字节数"""
         if self.buf:
             n = min(len(view), len(self.buf))
             view[:n] = self.buf[:n]
@@ -1009,10 +919,7 @@ class _RawStream:
         except OSError:
             pass
 
-
 class HttpBackend:
-    """HTTP/1.1 长连接；每个线程一条连接，支持并发传输"""
-
     def __init__(self, host, port, key=DEFAULT_KEY, use_hash=True):
         self.host, self.port, self.key, self.use_hash = host, int(port), key or DEFAULT_KEY, use_hash
         self.tl = threading.local()
@@ -1020,7 +927,6 @@ class HttpBackend:
 
     @property
     def id(self):
-        """对方文件夹的固定 ID（IP 变了基准状态也能对上）；对方是 v1.4 没有 /id 时退回 IP:端口"""
         if self._id is None:
             try:
                 self._id = "http:" + json.loads(self._req("GET", "/id").read())["id"]
@@ -1042,7 +948,7 @@ class HttpBackend:
     close = _drop
 
     def _req(self, method, path, body=None, extra=None, timeout=180, ok=(200,)):
-        h = _sign(self.key, method, path, _body_tag(body, extra))  # 口令本身不上网，只发送签名
+        h = _sign(self.key, method, path, _body_tag(body, extra))
         h.update({k: v for k, v in (extra or {}).items() if k != "X-Body"})
         c = getattr(self.tl, "c", None)
         if c is None:
@@ -1067,12 +973,10 @@ class HttpBackend:
         return r
 
     def manifest(self):
-        # 对方第一次算哈希可能要读完整个文件夹，给足等待时间；hash=0 表示这次不用哈希（对方 v1.4 会忽略）
         path = "/manifest" if self.use_hash else "/manifest?hash=0"
         return json.loads(self._req("GET", path, timeout=1800).read())
 
     def get(self, rel, offset=0, end=None):
-        """返回 (流, 剩余字节数, 实际起始位置)。对方是旧版会忽略 Range 返回整个文件，实际位置为 0"""
         extra = {"Range": f"bytes={offset}-{'' if end is None else end}"} if offset or end is not None else None
         r = self._req("GET", "/file?p=" + urllib.parse.quote(rel), extra=extra, ok=(200, 206))
         n = int(r.getheader("Content-Length"))
@@ -1080,13 +984,10 @@ class HttpBackend:
         return _Resp(r, n, self._drop), n, actual
 
     def get_range(self, rel, start, end):
-        """下载 [start, end] 区间（分段并行用）：裸 socket 收发，绕开 http.client 缓冲层。
-        对方不支持区间请求时抛 ResumeMismatch。"""
         path = "/file?p=" + urllib.parse.quote(rel)
         sh = _sign(self.key, "GET", path, _body_tag(None, None))
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        # 不手动设收发缓冲：Windows 上手动设会关掉窗口自动调优，反而卡速
         sock.settimeout(180)
         sock.connect((self.host, self.port))
         req = (f"GET {path} HTTP/1.1\r\nHost: {self.host}:{self.port}\r\n"
@@ -1120,8 +1021,6 @@ class HttpBackend:
         q = f"/put?p={urllib.parse.quote(rel)}&m={mtime}&off={offset}&total={n if total is None else total}"
         if digest:
             q += f"&h={digest}"
-        # 内容标记一律是请求体 sha256：本地文件预读一遍算哈希再倒回；
-        # 转发流（不可倒回）先落临时文件，边落边算，发送时不再重复计数
         f = getattr(src, "f", src)
         tag, spool = None, None
         try:
@@ -1157,7 +1056,6 @@ class HttpBackend:
                 spool.close()
 
     def partial_ranges(self, rel, total, digest, mtime):
-        """问对方分段残片各段进度；对方旧版没有接口 -> 抛 ResumeMismatch"""
         q = f"/partial_ranges?p={urllib.parse.quote(rel)}&total={total}&m={mtime}"
         if digest:
             q += f"&h={digest}"
@@ -1176,12 +1074,11 @@ class HttpBackend:
         self._req("PUT", q, io.BytesIO(body), {"Content-Length": str(len(body))}).read()
 
     def put_range_stream(self, rel, start, length, total, mtime, digest, fi, stop, cb):
-        """裸 socket 长连接流式发一整段（不每块新建连接，避免握手+慢启动反复）"""
         path = (f"/put_range?p={urllib.parse.quote(rel)}&start={start}"
                 f"&total={total}&m={mtime}")
         if digest:
             path += f"&h={digest}"
-        pos = fi.tell()  # 预读本段算请求体哈希，再倒回发送
+        pos = fi.tell()
         h = hashlib.sha256()
         left = length
         while left > 0:
@@ -1236,7 +1133,6 @@ class HttpBackend:
         return json.loads(buf.split(b"\r\n\r\n", 1)[1])["done"]
 
     def partial(self, rel, total, digest, mtime):
-        """问对方已收到多少字节；对方是旧版没有这个接口 -> 0（全量上传）"""
         q = f"/partial?p={urllib.parse.quote(rel)}&total={total}&m={mtime}"
         if digest:
             q += f"&h={digest}"
@@ -1251,7 +1147,7 @@ class HttpBackend:
         try:
             return json.loads(self._req("GET", "/dirs").read())
         except RuntimeError as e:
-            if str(e) == "HTTP 404":  # 对方旧版不支持空目录同步
+            if str(e) == "HTTP 404":
                 return []
             raise
 
@@ -1264,9 +1160,7 @@ class HttpBackend:
     def delete(self, rel):
         self._req("DELETE", "/del?p=" + urllib.parse.quote(rel)).read()
 
-
 def open_peer(folder, peer, key=DEFAULT_KEY, use_hash=True):
-    """peer 是已存在的文件夹 -> 本地模式；否则当作 IP[:端口]"""
     peer = peer.strip()
     if os.path.isdir(peer):
         a, b = os.path.abspath(folder), os.path.abspath(peer)
@@ -1278,21 +1172,19 @@ def open_peer(folder, peer, key=DEFAULT_KEY, use_hash=True):
     host, _, port = peer.split()[-1].partition(":")
     return HttpBackend(host, int(port or HTTP_PORT), key or DEFAULT_KEY, use_hash)
 
-
 # ---------- 服务端 ----------
 class Handler(BaseHTTPRequestHandler):
     root, key = ".", DEFAULT_KEY
-    mode = "two"  # two 双向 / push 本机是主（对方只能拉，不能写本机）/ pull 对方是主（对方只能写，不能拉）
-    only = ()  # 非空时服务端只暴露/接受匹配的文件（如 *.sh），与菜单脚本的“仅同步”配合
-    protocol_version = "HTTP/1.1"  # 长连接
+    mode = "two"
+    only = ()
+    protocol_version = "HTTP/1.1"
     disable_nagle_algorithm = True
     timeout = 300
-
 
     def log_message(self, *a):
         pass
 
-    _nonces = {}  # 已用随机数 -> 过期时间，防抓包重放（5 分钟窗口内只认一次）
+    _nonces = {}
     _nonce_lock = threading.Lock()
 
     def _ok(self):
@@ -1337,7 +1229,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
-        elif path == "/speed":  # 内置测速：发内存数据，不读盘
+        elif path == "/speed":
             n = max(0, min(int(q.get("n", ["0"])[0]), 4 << 30))
             self.send_response(200)
             self.send_header("Content-Length", str(n))
@@ -1356,13 +1248,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
-        elif path == "/dirs":  # 空目录同步：子目录清单
+        elif path == "/dirs":
             b = json.dumps(scan_dirs(self.root)).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
-        elif path == "/partial":  # 上传续传：告诉对方已收到多少字节
+        elif path == "/partial":
             try:
                 have = partial_info(self.root, q["p"][0], int(q["total"][0]),
                                     q.get("h", [None])[0], int(q["m"][0]))
@@ -1373,7 +1265,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(b)))
             self.end_headers()
             self.wfile.write(b)
-        elif path == "/partial_ranges":  # 分段上传续传：告诉对方各段进度
+        elif path == "/partial_ranges":
             try:
                 rel = q["p"][0]
                 ranges = _ranges_meta(self.root, rel, int(q["total"][0]),
@@ -1386,11 +1278,11 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b)
         elif path == "/file":
-            if self.mode == "pull":  # 对方是主：不许对方从本机下载
+            if self.mode == "pull":
                 return self.send_error(405)
             if self.only and not ignored(q.get("p", [""])[0], self.only):
                 return self.send_error(405)
-            if default_excluded(q.get("p", [""])[0]):  # 默认不同步的文件不许直接下载
+            if default_excluded(q.get("p", [""])[0]):
                 return self.send_error(405)
             try:
                 p = safe(self.root, q["p"][0])
@@ -1398,7 +1290,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             if not os.path.isfile(p):
                 return self.send_error(404)
-            with open(p, "rb", buffering=0) as f:  # 直读，绕开 Python 缓冲层
+            with open(p, "rb", buffering=0) as f:
                 size = os.fstat(f.fileno()).st_size
                 offset, end = 0, size - 1
                 m = re.match(r"bytes=(\d+)-(\d*)$", self.headers.get("Range", ""))
@@ -1415,8 +1307,6 @@ class Handler(BaseHTTPRequestHandler):
                     self.send_header("Content-Range", f"bytes {offset}-{end}/{size}")
                 self.end_headers()
                 if length:
-                    # 手动大块发送（与 /speed 同一路径）。不用 os.sendfile：
-                    # 实测有的机器上 sendfile 发约 68KB 就断连接，手动 sendall 同链路 21.5MB/s 正常。
                     f.seek(offset)
                     left = length
                     try:
@@ -1437,18 +1327,18 @@ class Handler(BaseHTTPRequestHandler):
         if not r:
             return
         path, q = r
-        if self.mode == "push" and path != "/speedup":  # 本机是主：不许对方写本机
+        if self.mode == "push" and path != "/speedup":
             return self.send_error(405)
         if self.only and path in ("/put", "/put_init", "/put_range") \
                 and not ignored(q.get("p", [""])[0], self.only):
             return self.send_error(405)
         if path in ("/put", "/put_init", "/put_range", "/mkdir") \
-                and default_excluded(q.get("p", [""])[0]):  # 默认不同步的文件不许写入/覆盖
+                and default_excluded(q.get("p", [""])[0]):
             return self.send_error(405)
         try:
             if path == "/mkdir":
                 os.makedirs(safe(self.root, q["p"][0]), exist_ok=True)
-            elif path == "/speedup":  # 内置测速（上传）：收数据丢弃，不写盘
+            elif path == "/speedup":
                 n = int(self.headers["Content-Length"])
                 left = n
                 bh = hashlib.sha256()
@@ -1503,15 +1393,15 @@ class Handler(BaseHTTPRequestHandler):
         if not r:
             return
         path, q = r
-        if self.mode == "push":  # 本机是主：不许对方删本机文件
+        if self.mode == "push":
             return self.send_error(405)
         if self.only and path == "/del" and not ignored(q.get("p", [""])[0], self.only):
             return self.send_error(405)
         if path in ("/del", "/rmdir") and default_excluded(q.get("p", [""])[0]):
-            return self.send_error(405)  # 默认不同步的文件不许删除
+            return self.send_error(405)
         try:
             if path == "/rmdir":
-                os.rmdir(safe(self.root, q["p"][0]))  # 只删空目录
+                os.rmdir(safe(self.root, q["p"][0]))
             elif path == "/del":
                 trash(self.root, q["p"][0])
             else:
@@ -1520,14 +1410,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_error(400)
         self._done()
 
-
 class Server(ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 64
 
-    def handle_error(self, request, client_address):  # 对方中途断开很常见，不必报错
+    def handle_error(self, request, client_address):
         pass
-
 
 def start_server(root, key=DEFAULT_KEY, port=HTTP_PORT, mode="two", only=()):
     Handler.root, Handler.key, Handler.mode, Handler.only = root, key or DEFAULT_KEY, mode, tuple(only)
@@ -1535,8 +1423,6 @@ def start_server(root, key=DEFAULT_KEY, port=HTTP_PORT, mode="two", only=()):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
 
-
-# ---------- 设备发现（UDP 广播） ----------
 def start_responder(port=HTTP_PORT):
     def run():
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -1552,7 +1438,6 @@ def start_responder(port=HTTP_PORT):
                 s.sendto(msg.encode(), addr)
     threading.Thread(target=run, daemon=True).start()
 
-
 def discover(wait=1.5):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
@@ -1560,7 +1445,7 @@ def discover(wait=1.5):
     try:
         s.sendto(b"LANSYNC?", ("255.255.255.255", DISC_PORT))
     except OSError:
-        return []  # 广播被防火墙/网络拦住：当作没搜到，不抛异常
+        return []
     found, end = {}, time.time() + wait
     while time.time() < end:
         try:
@@ -1572,17 +1457,12 @@ def discover(wait=1.5):
             pass
     return list(found.values())
 
-
-# ---------- 同步基准（上次同步成功时的共同版本，用于冲突检测） ----------
 _state_lock = threading.Lock()
 
-
 def _state_paths():
-    # 新位置 ~/.lsync/ 优先；旧位置（程序旁边）只读兼容，保存时写新位置
     paths = [os.path.join(base_dir(), "lansync_state.json"),
              os.path.join(_program_dir(), "lansync_state.json")]
     return list(dict.fromkeys(paths))
-
 
 def load_baseline(pair):
     for p in _state_paths():
@@ -1593,7 +1473,6 @@ def load_baseline(pair):
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
     return {}
-
 
 def save_baseline(pair, files):
     with _state_lock:
@@ -1614,18 +1493,12 @@ def save_baseline(pair, files):
                 os.replace(tmp, p)
                 return
             except OSError:
-                continue  # 程序目录不可写（如 Program Files）：退到用户目录
+                continue
 
-
-# ---------- 同步逻辑 ----------
-# 清单条目: [大小, 修改时间(秒), 哈希或 None]（v1.4 只有前两项）
 def _hash(e):
     return e[2] if e and len(e) > 2 else None
 
-
 def same_content(x, y):
-    """两边内容是否相同：都有哈希就比哈希（修改时间不同也算相同，不必重传）；
-    没哈希（旧版/关闭哈希）退回大小+修改时间。"""
     if x[0] != y[0]:
         return False
     hx, hy = _hash(x), _hash(y)
@@ -1633,31 +1506,26 @@ def same_content(x, y):
         return hx == hy
     return abs(x[1] - y[1]) <= TOL
 
-
 def _changed(e, base):
-    """相对上次同步的共同版本，这个文件改过没有"""
     he, hb = _hash(e), _hash(base)
     if he and hb:
         return he != hb or e[0] != base[0]
     return e[0] != base[0] or abs(e[1] - base[1]) > TOL
 
-
-# mode: "two" 双向 | "a2b" 以 A(本机)为主 | "b2a" 以 B(对方)为主
-# base: 上次同步成功时的共同版本 {rel: 条目}，没有基准时传 {}
 def plan(ma, mb, mode, delete, base=None):
     base = base or {}
     acts = []
     for rel in sorted(set(ma) | set(mb)):
         x, y = ma.get(rel), mb.get(rel)
         if x and y and same_content(x, y):
-            continue  # 相同
+            continue
         if mode == "two":
             if x and y:
                 b = base.get(rel)
                 if b:
                     cx, cy = _changed(x, b), _changed(y, b)
                     if cx and cy:
-                        acts.append(("conflict", rel))  # 两边都改过：谁也不覆盖谁
+                        acts.append(("conflict", rel))
                     elif cx:
                         acts.append(("up", rel))
                     elif cy:
@@ -1667,7 +1535,7 @@ def plan(ma, mb, mode, delete, base=None):
                     else:
                         acts.append(("down" if y[1] > x[1] else "up", rel))
                 elif abs(x[1] - y[1]) <= TOL:
-                    acts.append(("conflict", rel))  # 首次同步、时间相同、内容不同：判不出新旧
+                    acts.append(("conflict", rel))
                 else:
                     acts.append(("down" if y[1] > x[1] else "up", rel))
             elif x:
@@ -1686,28 +1554,21 @@ def plan(ma, mb, mode, delete, base=None):
                 acts.append(("del_a", rel))
     return acts
 
-
 LABEL = {"down": "↓ 下载", "up": "↑ 上传", "del_a": "✖ 删除本机", "del_b": "✖ 删除对方",
          "conflict": "⚠ 冲突(两边都改过或判不出新旧，已跳过)"}
 
-
 def preview_lines(mkdir_jobs, acts, rmdir_jobs):
-    """预览逐项一行：文件名 + 动作符号（↑上传 ↓下载 ✖删除 ⚠冲突 ＋新建目录 －删除空目录），
-    时间戳由日志统一加。不写"上传/下载"字样，保持紧凑。"""
     sym = {"up": "↑", "down": "↓", "del_a": "✖", "del_b": "✖", "conflict": "⚠"}
     lines = [f"预 {rel} ＋" for _, rel in mkdir_jobs]
     lines += [f"预 {rel} {sym[act]}" for act, rel in acts]
     lines += [f"预 {rel} －" for _, rel in rmdir_jobs]
     return lines
 
-
-PARALLEL_MIN = 10 << 20  # 大文件分段并行下载门槛
-CHUNK = 48 << 10  # 弱链路小块续传：有的链路单次请求传约 68KB 就断，断过一次后改 48KB 一块一块传
-NET_BLOCK = 8 << 20  # 分段下载每段缓冲：攒满再落盘，减少随机写
-
+PARALLEL_MIN = 10 << 20
+CHUNK = 48 << 10
+NET_BLOCK = 8 << 20
 
 def _ranges_meta(root, rel, total, digest, mtime):
-    """读分段残片记录；没有/对不上返回 None"""
     tmp = safe(root, rel) + TMP
     try:
         with open(tmp + ".json", encoding="utf-8") as f:
@@ -1720,16 +1581,13 @@ def _ranges_meta(root, rel, total, digest, mtime):
     except (OSError, ValueError, TypeError, IndexError):
         return None
 
-
 def parallel_download(src, dst_root, rel, mtime, stop, total, digest, segments, cb):
-    """大文件多连接分段下载（像 IDM 那样）：拆成多段并行拉，各段写进同一临时文件的对应位置。
-    残片记录各段进度，中断/停止后下次只补没下完的段。返回开始前已有的字节数。"""
     p = safe(dst_root, rel)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     tmp = p + TMP
     ranges = _ranges_meta(dst_root, rel, total, digest, mtime)
     if ranges is None:
-        have_old = partial_info(dst_root, rel, total, digest, mtime)  # 旧式前缀残片转成分段进度
+        have_old = partial_info(dst_root, rel, total, digest, mtime)
         seg = -(-total // segments)
         ranges = []
         start = 0
@@ -1737,7 +1595,6 @@ def parallel_download(src, dst_root, rel, mtime, stop, total, digest, segments, 
             end = min(total, start + seg)
             ranges.append([start, end, max(0, min(end - start, have_old - start))])
             start = end
-    # 续传时把没下完的段再切细，凑够目标段数（旧残片段数少时也能提速）
     while len(ranges) < segments:
         cand = max(ranges, key=lambda r: r[1] - r[0] - r[2])
         remain = cand[1] - cand[0] - cand[2]
@@ -1762,14 +1619,14 @@ def parallel_download(src, dst_root, rel, mtime, stop, total, digest, segments, 
                     json.dump({"total": total, "hash": digest, "mtime": mtime,
                                "ranges": ranges}, f)
     with open(tmp, "r+b" if os.path.exists(tmp) else "w+b") as f:
-        f.truncate(total)  # 预分配，各段按位置写入
+        f.truncate(total)
     save(force=True)
     errs = []
 
     def worker(r):
         start, end, done = r
         try:
-            with open(tmp, "r+b", buffering=0) as fo:  # 直写，绕开 Python 缓冲层
+            with open(tmp, "r+b", buffering=0) as fo:
                 while done < end - start:
                     if stop.is_set():
                         raise InterruptedError("已停止")
@@ -1787,7 +1644,7 @@ def parallel_download(src, dst_root, rel, mtime, stop, total, digest, segments, 
                             if not n:
                                 raise IOError("连接中断")
                             filled += n
-                            if filled >= NET_BLOCK:  # 攒满 8MB 再落盘，避免小块随机写
+                            if filled >= NET_BLOCK:
                                 fo.write(view)
                                 done += filled
                                 r[2] = done
@@ -1795,7 +1652,7 @@ def parallel_download(src, dst_root, rel, mtime, stop, total, digest, segments, 
                                 filled = 0
                                 save()
                     finally:
-                        if filled:  # 中断/停止时把已收到的也落盘，续传少传一点
+                        if filled:
                             fo.write(view[:filled])
                             done += filled
                             r[2] = done
@@ -1823,10 +1680,7 @@ def parallel_download(src, dst_root, rel, mtime, stop, total, digest, segments, 
     _finalize_tmp(dst_root, rel, p, tmp, mtime)
     return have_before
 
-
 def parallel_upload(src_root, dst, rel, mtime, stop, total, digest, segments, cb):
-    """大文件多连接分段上传（与分段下载对称）：拆段并行发，对方按位置落盘。
-    残片各段进度在对方记录，中断/停止后下次只补没传完的段。返回开始前已传字节数。"""
     ranges = dst.partial_ranges(rel, total, digest, mtime)
     if ranges is None:
         seg = -(-total // segments)
@@ -1836,7 +1690,7 @@ def parallel_upload(src_root, dst, rel, mtime, stop, total, digest, segments, cb
             end = min(total, start + seg)
             ranges.append([start, end, 0])
             start = end
-    while len(ranges) < segments:  # 续传时把没传完的段切细，凑够段数
+    while len(ranges) < segments:
         cand = max(ranges, key=lambda r: r[1] - r[0] - r[2])
         remain = cand[1] - cand[0] - cand[2]
         if remain < 8 << 20:
@@ -1879,9 +1733,7 @@ def parallel_upload(src_root, dst, rel, mtime, stop, total, digest, segments, cb
         raise errs[0]
     return have_before
 
-
 def transfer(src, dst, rel, mtime, meter, stop, total, digest=None, workers=4):
-    """传一个文件，支持断点续传。返回续传跳过的字节数（0 表示从头传的）"""
     have = dst.partial(rel, total, digest, mtime)
     if have > total:
         have = 0
@@ -1897,7 +1749,7 @@ def transfer(src, dst, rel, mtime, meter, stop, total, digest=None, workers=4):
             return parallel_download(src, dst.root, rel, mtime, stop, total, digest,
                                      min(32, workers * 8), cb_par)
         except ResumeMismatch:
-            meter.add(rel, -got[0])  # 对方旧版不支持分段：清掉分段残片，退回单连接
+            meter.add(rel, -got[0])
             _clean_partial(safe(dst.root, rel) + TMP)
             have = 0
         except BaseException:
@@ -1915,7 +1767,7 @@ def transfer(src, dst, rel, mtime, meter, stop, total, digest=None, workers=4):
             return parallel_upload(src.root, dst, rel, mtime, stop, total, digest,
                                    min(32, workers * 8), cb_up)
         except ResumeMismatch:
-            meter.add(rel, -got[0])  # 对方旧版不支持分段上传：退回单连接
+            meter.add(rel, -got[0])
             have = 0
         except BaseException:
             meter.add(rel, -got[0])
@@ -1923,8 +1775,6 @@ def transfer(src, dst, rel, mtime, meter, stop, total, digest=None, workers=4):
     if (have > 0 and total - have > CHUNK
             and ((isinstance(src, HttpBackend) and isinstance(dst, DirBackend))
                  or (isinstance(src, DirBackend) and isinstance(dst, HttpBackend)))):
-        # 上次传一半断了（弱链路单次请求有字节上限）：这次改小块逐块传，每块一个请求，
-        # 块大小压在上限以下，一次传完，不再反复中断重试。正常链路首次传输不走这里，不影响速度。
         got = [have]
         meter.add(rel, have)
 
@@ -1968,13 +1818,13 @@ def transfer(src, dst, rel, mtime, meter, stop, total, digest=None, workers=4):
             raise
         return have
     if have == total and total > 0:
-        f, size, actual = io.BytesIO(b""), 0, have  # 上次已传完、只差落盘确认
+        f, size, actual = io.BytesIO(b""), 0, have
     else:
         f, size, actual = src.get(rel, have)
-        if actual != have:  # 对方旧版忽略了 Range / 源文件变了：从实际位置重来
+        if actual != have:
             have = actual
     got = [have]
-    meter.add(rel, have)  # 进度把已传部分算进去
+    meter.add(rel, have)
 
     def cb(n):
         got[0] += n
@@ -1982,18 +1832,16 @@ def transfer(src, dst, rel, mtime, meter, stop, total, digest=None, workers=4):
     try:
         dst.put(rel, Counting(f, cb, stop), size, mtime, have, total, digest)
     except BaseException:
-        meter.add(rel, -got[0])  # 失败重试前回退已计数的字节（残片保留，重试会续上）
+        meter.add(rel, -got[0])
         raise
     finally:
         f.close()
     return have
 
-
 def sync(a, b, mode="two", delete=False, dry=False, log=print, ignore=(), meter=None, workers=4, stop=None, only=(), pick=None, plan_out=None):
     meter = meter or Meter()
     stop = stop or threading.Event()
     lk = threading.Lock()
-
     fails, confl = [], []
 
     def L(m):
@@ -2002,18 +1850,16 @@ def sync(a, b, mode="two", delete=False, dry=False, log=print, ignore=(), meter=
             if not dry:
                 flog(m)
     ma, mb = a.manifest(), b.manifest()
-    # only 非空时只同步匹配的文件（如 *.sh），其余文件两边都不动（也不删除）
     ma = {k: v for k, v in ma.items() if not ignored(k, ignore) and not default_excluded(k)
           and (not only or ignored(k, only))}
     mb = {k: v for k, v in mb.items() if not ignored(k, ignore) and not default_excluded(k)
           and (not only or ignored(k, only))}
-    pair = "|".join(sorted([a.id, b.id]))  # 这对文件夹的基准状态（ID 固定，IP/路径变了也对得上）
+    pair = "|".join(sorted([a.id, b.id]))
     base = load_baseline(pair)
     acts = plan(ma, mb, mode, delete, base)
-    if pick is not None:  # 只同步预览列表里选中的文件，其余不动
+    if pick is not None:
         acts = [(act, rel) for act, rel in acts if rel in pick]
-    # 空目录同步：补齐缺的目录；单向+删除时清理从机多余的空目录（非空删不掉，自动跳过）
-    if only:  # 仅同步模式：只补齐匹配文件所在的目录，不动其他目录
+    if only:
         da = {"/".join(k.split("/")[:i]) for k in ma for i in range(1, len(k.split("/")))}
         db = {"/".join(k.split("/")[:i]) for k in mb for i in range(1, len(k.split("/")))}
     else:
@@ -2041,22 +1887,20 @@ def sync(a, b, mode="two", delete=False, dry=False, log=print, ignore=(), meter=
                 (backend.mkdir if verb == "新建" else backend.rmdir)(rel)
                 done += 1
             except Exception:
-                pass  # 已存在同名文件/目录非空等：跳过，不影响文件同步
+                pass
         if done:
             L(f"{verb}目录 {done} 个")
         return done
 
     def build_baseline(results):
-        """同步后的共同版本：成功的按新版本记，冲突/失败/被停止的保留旧基准（下次还会报，不会悄悄放行）"""
         nb = {rel: e for rel, e in base.items() if ignored(rel, ignore) or (only and not ignored(rel, only))}
         act_map = {rel: act for act, rel in acts}
         for rel in set(ma) | set(mb):
             act = act_map.get(rel)
             if act is None:
-                if rel in ma and rel in mb:  # 两边已相同
+                if rel in ma and rel in mb:
                     x, y = ma[rel], mb[rel]
                     nb[rel] = [x[0], max(x[1], y[1]), _hash(x) or _hash(y)]
-                # 只在一边且无动作（单向模式从机多余文件）：不是共同版本，不记基准
             elif act == "conflict" or results.get(rel) != "ok":
                 if rel in base:
                     nb[rel] = base[rel]
@@ -2064,11 +1908,10 @@ def sync(a, b, mode="two", delete=False, dry=False, log=print, ignore=(), meter=
                 nb[rel] = [ma[rel][0], ma[rel][1], _hash(ma[rel])]
             elif act == "down":
                 nb[rel] = [mb[rel][0], mb[rel][1], _hash(mb[rel])]
-            # 删除成功：基准里也不留
         return nb
 
-    if plan_out is not None:  # 预览计划交给界面：可选同步列表
-        for backend, rel in mkdir_jobs:  # 文件夹也标方向：建到对方 ↑，建到本机 ↓
+    if plan_out is not None:
+        for backend, rel in mkdir_jobs:
             plan_out.append({"act": "up" if backend is b else "down", "rel": rel, "size": 0})
         for act, rel in acts:
             size = (ma if act == "up" else mb).get(rel, [0])[0] if act in ("up", "down") else 0
@@ -2117,7 +1960,7 @@ def sync(a, b, mode="two", delete=False, dry=False, log=print, ignore=(), meter=
         size = (ma if act == "up" else mb).get(rel, [0])[0]
         meter.start(rel, size)
         try:
-            for attempt in range(16):  # 弱链路反复断：每次重试都续传已收部分，多给几次机会
+            for attempt in range(16):
                 try:
                     have = 0
                     if act == "down":
@@ -2136,7 +1979,7 @@ def sync(a, b, mode="two", delete=False, dry=False, log=print, ignore=(), meter=
                     if attempt == 15 or stop.is_set():
                         raise
                     L(f"↻ {rel}：{e}，自动重试 {attempt + 2}/16（续传）")
-                    time.sleep(min(1 + attempt // 2, 3))  # 稍等再重连，避免对方/链路还没恢复
+                    time.sleep(min(1 + attempt // 2, 3))
         finally:
             meter.finish(rel)
 
@@ -2168,27 +2011,22 @@ def sync(a, b, mode="two", delete=False, dry=False, log=print, ignore=(), meter=
         msg += f"，共传输 {hsize(snap['done'])}，平均 {hsize(snap['done'] / secs)}/s"
     meter.end(msg)
     L(msg)
-    if fails:  # 失败清单：不用再到几千行日志里翻
+    if fails:
         L(f"失败清单（共 {len(fails)} 项" + ("，仅列前 20 项，完整见日志文件" if len(fails) > 20 else "") + "）：")
         for x in fails[:20]:
             L(f"  ✗ {x}")
-    if confl:  # 冲突清单：这些文件两边都没动，需要你手动决定保留哪个
+    if confl:
         L(f"冲突清单（共 {len(confl)} 项，已跳过）：")
         for x in confl[:20]:
             L(f"  ⚠ {x}")
         L("解决冲突：保留想留的一边，把另一边删掉或改名后再同步；或用单向模式以一边为准。")
     return not fails and not confl and not stop.is_set()
 
-
-# ---------- 设置记忆 ----------
 def _program_dir():
     here = sys.executable if getattr(sys, "frozen", False) else __file__
     return os.path.dirname(os.path.abspath(here))
 
-
 def base_dir():
-    """设置/状态/日志的存放目录：Linux 上统一放 ~/.lsync/（与 lsync 菜单脚本同一文件夹，
-    默认不同步），Windows 放程序（exe）旁边；可用环境变量 LANSYNC_HOME 改。"""
     d = os.environ.get("LANSYNC_HOME")
     if d:
         return d
@@ -2196,19 +2034,16 @@ def base_dir():
         return os.path.join(os.path.expanduser("~"), ".lsync")
     return _program_dir()
 
-
 def settings_path():
     return os.path.join(base_dir(), "lansync_settings.json")
-
 
 def log_dir():
     d = os.path.join(base_dir(), "logs")
     try:
         os.makedirs(d, exist_ok=True)
-    except OSError:  # 程序目录不可写（如 Program Files）：改放用户目录
+    except OSError:
         d = os.path.join(os.path.expanduser("~"), ".lansync", "logs")
         os.makedirs(d, exist_ok=True)
-    # 旧版日志在程序旁边 logs/：新位置还没有就搬过来，不再散落
     old = os.path.join(_program_dir(), "logs", "lansync.log")
     new = os.path.join(d, "lansync.log")
     if old != new and os.path.isfile(old) and not os.path.exists(new):
@@ -2218,13 +2053,9 @@ def log_dir():
             pass
     return d
 
-
 _flog = []
 
-
 class _CappedLogHandler(logging.handlers.RotatingFileHandler):
-    """日志到上限就截断重写，不留备份份（RotatingFileHandler backupCount=0 并不会截断）。"""
-
     def doRollover(self):
         if self.stream:
             self.stream.close()
@@ -2233,9 +2064,7 @@ class _CappedLogHandler(logging.handlers.RotatingFileHandler):
             pass
         self.stream = self._open()
 
-
 def flog(msg):
-    """写入日志文件：上限 200K，超过自动截断重写（不留备份份）。口令从不写入。"""
     if not _flog:
         lg = logging.getLogger("lansync")
         lg.propagate = False
@@ -2250,9 +2079,7 @@ def flog(msg):
         _flog.append(lg)
     _flog[0].info(msg)
 
-
 def _dpapi(data, protect):
-    """Windows DPAPI 加解密（绑定当前用户账号）；非 Windows 或失败返回 None"""
     if sys.platform != "win32":
         return None
     try:
@@ -2273,16 +2100,14 @@ def _dpapi(data, protect):
     except Exception:
         return None
 
-
 def protect_key(s):
     if not s or not isinstance(s, str) or s.startswith("dpapi:"):
         return s
     enc = _dpapi(s.encode(), True)
     if enc is None:
-        return s  # 非 Windows：保持原样（仅 Windows 上加密）
+        return s
     import base64
     return "dpapi:" + base64.b64encode(enc).decode()
-
 
 def unprotect_key(s):
     if not isinstance(s, str) or not s.startswith("dpapi:"):
@@ -2292,8 +2117,7 @@ def unprotect_key(s):
         dec = _dpapi(base64.b64decode(s[6:]), False)
     except Exception:
         dec = None
-    return dec.decode() if dec is not None else ""  # 换电脑/换账号解不开：清空，重新输入
-
+    return dec.decode() if dec is not None else ""
 
 def load_settings():
     try:
@@ -2309,7 +2133,6 @@ def load_settings():
             r["key"] = unprotect_key(r.get("key", ""))
     return d
 
-
 def save_settings(d):
     d = dict(d)
     d["key"] = protect_key(d.get("key", ""))
@@ -2323,8 +2146,7 @@ def save_settings(d):
     except OSError:
         pass
 
-
-# ---------- 图形界面 ----------
+# ---------- 图形界面（水晶质感皮肤版） ----------
 MODES = {"two": "↔  双向同步：互相传播，冲突报出",
          "a2b": "→  本机 → 对方：本机是主",
          "b2a": "←  对方 → 本机：对方是主"}
@@ -2333,15 +2155,78 @@ MODE_SHORT = {"two": "双向", "a2b": "本机为主", "b2a": "对方为主"}
 OLD_MODES = {"双向同步（新的覆盖旧的）": "two", "以本机为准（对方变得和本机一致）": "a2b",
              "以对方为准（本机变得和对方一致）": "b2a"}
 
-
 def gui():
     import tkinter as tk
     from tkinter import filedialog, messagebox, ttk
 
-    class XPBar(tk.Canvas):
-        """Windows XP 风格进度条：白色凹槽 + 一格一格的绿色块。value 范围 0~1000。"""
+    win = tk.Tk()
+    win.title(f"LanSync 文件同步 v{VERSION}")
+    try:
+        win._icon_img = tk.PhotoImage(data=ICON_PNG_B64)
+        win.iconphoto(True, win._icon_img)
+    except tk.TclError:
+        pass
+
+    # ---------- 水晶主题样式 ----------
+    CRYSTAL = {
+        "bg": "#e9f2fb",
+        "panel": "#f5f9fe",
+        "border": "#8fb7dc",
+        "hi": "#ffffff",
+        "text": "#13293d",
+        "muted": "#4f6d8a",
+        "accent": "#1d8fe1",
+        "accent_hi": "#5ec2ff",
+        "ok": "#27a855",
+        "ok_hi": "#4cd17b",
+        "warn_bg": "#fff3d6",
+        "warn_fg": "#7c4700",
+        "info_bg": "#dceeff",
+        "info_fg": "#123b6b",
+    }
+
+    style = ttk.Style(win)
+    try:
+        style.theme_use("clam")
+    except tk.TclError:
+        pass
+
+    win.configure(bg=CRYSTAL["bg"])
+    style.configure(".", background=CRYSTAL["bg"], foreground=CRYSTAL["text"], font=("Microsoft YaHei UI", 9))
+    style.configure("TFrame", background=CRYSTAL["bg"])
+    style.configure("TLabel", background=CRYSTAL["bg"], foreground=CRYSTAL["text"])
+    style.configure("Muted.TLabel", background=CRYSTAL["bg"], foreground=CRYSTAL["muted"])
+    style.configure("TLabelframe", background=CRYSTAL["panel"], bordercolor=CRYSTAL["border"], relief="solid", borderwidth=1)
+    style.configure("TLabelframe.Label", background=CRYSTAL["bg"], foreground="#0f4c81", font=("Microsoft YaHei UI", 9, "bold"))
+    style.configure("Panel.TFrame", background=CRYSTAL["panel"])
+    style.configure("TEntry", fieldbackground="#ffffff", bordercolor=CRYSTAL["border"], lightcolor=CRYSTAL["hi"], darkcolor=CRYSTAL["border"])
+    style.configure("TCombobox", fieldbackground="#ffffff", bordercolor=CRYSTAL["border"], arrowcolor="#0f4c81")
+    style.configure("TCheckbutton", background=CRYSTAL["panel"], foreground=CRYSTAL["text"])
+    style.configure("TRadiobutton", background=CRYSTAL["panel"], foreground=CRYSTAL["text"])
+    style.configure("TNotebook", background=CRYSTAL["bg"], bordercolor=CRYSTAL["border"])
+    style.configure("TNotebook.Tab", background="#d9ecff", foreground="#0f3d68", padding=(10, 4))
+    style.map("TNotebook.Tab", background=[("selected", "#ffffff")], foreground=[("selected", "#0f4c81")])
+
+    style.configure("Crystal.TButton", background="#d7ecff", foreground="#0c355e", bordercolor=CRYSTAL["border"],
+                    lightcolor=CRYSTAL["hi"], padding=(10, 4))
+    style.map("Crystal.TButton",
+              background=[("active", CRYSTAL["accent_hi"]), ("disabled", "#e3edf7")],
+              foreground=[("disabled", "#8fa4b8")])
+
+    style.configure("Go.TButton", background=CRYSTAL["ok"], foreground="#ffffff", bordercolor="#1b7d3e",
+                    lightcolor=CRYSTAL["ok_hi"], padding=(12, 4))
+    style.map("Go.TButton", background=[("active", CRYSTAL["ok_hi"]), ("disabled", "#9bc7ab")])
+
+    style.configure("Preview.Treeview", background="#ffffff", fieldbackground="#ffffff", foreground=CRYSTAL["text"],
+                    bordercolor=CRYSTAL["border"], rowheight=30)
+    style.configure("Treeview.Heading", background="#d9ecff", foreground="#0f3d68", relief="raised")
+    style.map("Preview.Treeview", background=[("selected", "#bfe0ff")], foreground=[("selected", "#08243f")])
+
+    class CrystalBar(tk.Canvas):
+        """水晶质感分段进度条：冰蓝玻璃槽 + 绿色棱镜块。value 范围 0~1000。"""
         def __init__(self, parent):
-            super().__init__(parent, height=18, highlightthickness=0, bd=0, bg="white")
+            super().__init__(parent, height=20, highlightthickness=1,
+                             highlightbackground=CRYSTAL["border"], bd=0, bg="#eef6ff")
             self.value = 0
             self.bind("<Configure>", lambda _: self._draw())
 
@@ -2356,22 +2241,15 @@ def gui():
             w, h = self.winfo_width(), self.winfo_height()
             if w < 10 or h < 8:
                 return
-            # 凹槽边框：外深灰、内浅灰，白底
-            self.create_rectangle(0, 0, w - 1, h - 1, outline="#7a7a7a", fill="white")
-            self.create_rectangle(1, 1, w - 2, h - 2, outline="#d4d0c8")
-            filled = (w - 4) * self.value / 1000
-            x = 2
-            while x + 9 <= 2 + filled:  # 绿块 9px + 间隔 3px，XP 经典分段
-                self.create_rectangle(x, 2, x + 9, h - 3, outline="", fill="#35b558")
-                x += 12
+            self.create_rectangle(0, 0, w, h // 2, outline="", fill="#ffffff", stipple="gray25")
+            self.create_rectangle(1, 1, w - 1, h - 1, outline="#cbe3fa")
+            filled = (w - 6) * self.value / 1000
+            x = 3
+            while x + 10 <= 3 + filled:
+                self.create_rectangle(x, 3, x + 10, h - 3, outline="#1f8a45", fill=CRYSTAL["ok"])
+                self.create_line(x + 1, 4, x + 9, 4, fill="#9ef0b8")
+                x += 13
 
-    win = tk.Tk()
-    win.title(f"LanSync 文件同步 v{VERSION}")
-    try:
-        win._icon_img = tk.PhotoImage(data=ICON_PNG_B64)
-        win.iconphoto(True, win._icon_img)
-    except tk.TclError:
-        pass
     cfg = load_settings()
     global LANG
     LANG = cfg.get("lang") or LANG
@@ -2387,12 +2265,12 @@ def gui():
     only_v = tk.StringVar(value=cfg.get("only", ""))
     q, busy, stop_evt, meter = queue.Queue(), threading.Event(), threading.Event(), Meter()
     srv, spd = {"s": None, "applied": None}, [None]
-    auto_target = [""]  # 上次自动填入的对方地址（搜索时只覆盖自动填的，不覆盖手填的）
+    auto_target = [""]
 
-    def log_ui(m):  # 只进窗口（同步过程中的日志由 sync() 自己写文件）
+    def log_ui(m):
         q.put(time.strftime("[%H:%M:%S] ") + tr(m))
 
-    def log(m):  # 窗口 + 日志文件
+    def log(m):
         log_ui(m)
         flog(m)
 
@@ -2423,7 +2301,7 @@ def gui():
                     workers=workers_v.get(), lang=lang_v.get())
 
     recent = [r for r in cfg.get("recent", []) if isinstance(r, dict)][:MAX_RECENT]
-    if not recent and cfg.get("target"):  # 旧版设置文件：把上次的配置作为第一条记录
+    if not recent and cfg.get("target"):
         recent.append(dict(snapshot(), time="上次"))
 
     def save_all():
@@ -2434,12 +2312,10 @@ def gui():
     discovered, peer_cache, folder_cache = [], [], []
 
     def norm_target(t):
-        """用于判断"是不是同一个对方"：本地文件夹用完整路径，设备用最后的 IP:端口"""
         t = str(t or "").strip()
         return t if os.path.isdir(t) else (t.split()[-1] if t else "")
 
     def refresh_peers():
-        """对方下拉 = 历史记录（最新在前，最多 10 条）+ 局域网刚搜到的设备"""
         items, labels, seen = [], [], set()
         for r in recent:
             base = os.path.basename(str(r.get("folder", "")).rstrip("/\\")) or str(r.get("folder", ""))
@@ -2452,7 +2328,6 @@ def gui():
                 items.append(("lan", f"{n}  {ip}:{pt}"))
         peer_cache[:] = items
         box.config(values=[tr(x) for x in labels])
-        # 本机文件夹下拉 = 历史文件夹（每个文件夹只留最新一条，标注对应的对端）
         flabels, fitems, fseen = [], [], set()
         for r in recent:
             f = str(r.get("folder", ""))
@@ -2468,13 +2343,12 @@ def gui():
         r = dict(snap or snapshot(), time=time.strftime("%m-%d %H:%M"))
         ident = lambda x: (x.get("folder"), norm_target(x.get("target")), x.get("mode"))
         recent[:] = [x for x in recent if ident(x) != ident(r)]
-        recent.insert(0, r)  # 最新的放最前，只保留最近 MAX_RECENT 条
+        recent.insert(0, r)
         del recent[MAX_RECENT:]
         refresh_peers()
         save_all()
 
     def restore(r):
-        """历史记录：恢复当时的整套配置（文件夹+对应对端+方向等）"""
         folder.set(r.get("folder", "")); key.set(r.get("key") or DEFAULT_KEY); target.set(r.get("target", ""))
         mode_v.set(r.get("mode") if r.get("mode") in MODES else "two")
         delete.set(bool(r.get("delete"))); ignore_v.set(r.get("ignore", "")); only_v.set(r.get("only", ""))
@@ -2488,7 +2362,7 @@ def gui():
         if not isinstance(i, int) or not 0 <= i < len(peer_cache):
             return
         kind, pl = peer_cache[i]
-        if kind == "lan":  # 局域网发现的设备：只填地址
+        if kind == "lan":
             target.set(pl)
             return
         restore(pl)
@@ -2499,7 +2373,6 @@ def gui():
             restore(folder_cache[i])
 
     def apply():
-        """把当前文件夹/口令应用到本机服务；没变化时不重复刷日志"""
         if not key.get():
             key.set(DEFAULT_KEY)
             log(f"口令不能为空，已恢复默认口令 {DEFAULT_KEY}")
@@ -2535,7 +2408,6 @@ def gui():
             discovered[:] = peers
             win.after(0, refresh_peers)
             log(f"找到 {len(peers)} 台设备" + ("" if peers else "（对方需先打开本工具）"))
-            # 只在对方栏为空、或还是上次自动填的值时才自动填，不覆盖手填的地址
             if peers and target.get().strip() in ("", auto_target[0]):
                 val = f"{peers[0][0]}  {peers[0][1]}:{peers[0][2]}"
                 auto_target[0] = val
@@ -2546,7 +2418,6 @@ def gui():
         return delete.get() and mode_v.get() != "two"
 
     def short(t, n=50):
-        """按显示宽度截短（中文算 2 格），保证提示框每行都放得下"""
         t = str(t)
         w = lambda ch: 2 if ord(ch) > 0x2E7F else 1
         if sum(map(w, t)) <= n:
@@ -2568,15 +2439,14 @@ def gui():
         other = f"对方  {short(target.get().strip() or '（尚未选择）')}"
         if m == "two":
             txt_ = (f"两边地位相同：\n  {me}\n  {other}\n谁的文件新就用谁的，缺的互相补齐，不会删除任何文件。")
-            banner.config(text=tr(txt_), bg="#e8f1ff", fg="#1a3d7c")
+            banner.config(text=tr(txt_), bg=CRYSTAL["info_bg"], fg=CRYSTAL["info_fg"])
         else:
             master, slave = (me, other) if m == "a2b" else (other, me)
             tail = ("从机多余的文件会被删除（旧版本先放进备份）。" if delete.get() else "从机多余的文件保留不动。")
             banner.config(text=tr(f"主（以它为准）：{master}\n从（将被改动）：{slave}\n从机上的差异文件会被主机版本覆盖；\n{tail}"),
-                          bg="#fff1de", fg="#8a4b00")
+                          bg=CRYSTAL["warn_bg"], fg=CRYSTAL["warn_fg"])
 
     def confirm_risky_auto():
-        """自动同步开着时改成「单向+删除」也要确认，不能绕过开启时的确认"""
         return not (auto.get() and risky()) or messagebox.askyesno(tr("确认"), tr("自动同步会反复执行「删除从机多余文件」。\n确定吗？"))
 
     def mode_changed():
@@ -2592,24 +2462,23 @@ def gui():
             delete.set(False)
         refresh_banner()
 
-    preview_items = []  # 预览列表当前内容：[{act, rel, size}]
+    preview_items = []
 
     def go(dry=False, manual=True, pick=None):
         if busy.is_set():
             return
-        apply()  # 手动改了文件夹/口令没点应用，同步前先应用，避免服务端还是旧的
+        apply()
         mode, dele = mode_v.get(), risky()
         if manual and dele and not dry and not messagebox.askyesno(tr("确认"), tr("将删除从机上多余的文件（会先放进 .lansync_backup 备份）。\n确定继续吗？")):
             return
         try:
-            peer = open_peer(folder.get(), target.get(), key.get())  # 哈希+冲突检测默认常开
+            peer = open_peer(folder.get(), target.get(), key.get())
         except Exception as e:
             return log(f"✗ {e}")
         pats = parse_ignore(ignore_v.get()) + load_ignore_file(folder.get())
         snap = snapshot()
         stop_evt.clear()
         busy.set()
-
         plan_out = [] if dry else None
 
         def run():
@@ -2620,7 +2489,7 @@ def gui():
                      pick=pick, plan_out=plan_out)
                 if dry:
                     win.after(0, lambda: show_preview(plan_out))
-                if not dry:  # 同步真正跑通了才记进历史，失败/预览不污染记录
+                if not dry:
                     win.after(0, lambda: remember(snap))
             except Exception as e:
                 log(f"✗ 无法同步：{e}")
@@ -2669,14 +2538,14 @@ def gui():
             except queue.Empty:
                 break
         got = bool(lines)
-        if len(lines) > 600:  # 积压太多（如几万个文件）：只显示失败/冲突 + 最后 400 行，其余见日志文件
+        if len(lines) > 600:
             keep = [x for x in lines[:-400] if "✗" in x or "⚠" in x]
             skipped = len(lines) - 400 - len(keep)
             lines = keep + [f"…（此处省略 {skipped} 行，完整内容见日志文件）"] + lines[-400:]
         for x in lines:
             txt.insert("end", x + "\n", ("err",) if ("✗" in x or "⚠" in x) else ())
         if got:
-            if int(txt.index("end-1c").split(".")[0]) > 5000:  # 只保留最近 5000 行
+            if int(txt.index("end-1c").split(".")[0]) > 5000:
                 txt.delete("1.0", "end-5000lines")
             txt.see("end")
         update_progress()
@@ -2687,26 +2556,26 @@ def gui():
         if auto.get():
             go(manual=False)
         try:
-            n = min(3600, max(10, int(secs.get())))  # 自动同步间隔 10~3600 秒
+            n = min(3600, max(10, int(secs.get())))
         except ValueError:
             n = 30
         win.after(n * 1000, loop)
 
     left = ttk.Frame(win)
     left.grid(row=0, column=0, sticky="nsew")
-    win.columnconfigure(0, weight=618)  # 操作区 : 日志区 = 黄金比 61.8 : 38.2
+    win.columnconfigure(0, weight=618)
     win.columnconfigure(1, weight=382)
     win.rowconfigure(0, weight=1)
     p = dict(padx=6, pady=4)
     r1 = ttk.Frame(left); r1.pack(fill="x", **p)
     ttk.Label(r1, text="本机文件夹").pack(side="left")
-    ent_folder = ttk.Combobox(r1, textvariable=folder)  # 下拉选历史文件夹，自动带出对应对端
+    ent_folder = ttk.Combobox(r1, textvariable=folder)
     ent_folder.pack(side="left", fill="x", expand=True, padx=6)
     ent_folder.bind("<<ComboboxSelected>>", pick_folder)
     ent_folder.bind("<FocusOut>", lambda _: apply())
     ent_folder.bind("<Return>", lambda _: apply())
-    ttk.Button(r1, text="选择…", command=browse_local).pack(side="left")
-    btn_lang = ttk.Button(r1, text="EN", width=4, command=lambda: toggle_lang())
+    ttk.Button(r1, text="选择…", style="Crystal.TButton", command=browse_local).pack(side="left")
+    btn_lang = ttk.Button(r1, text="EN", width=4, style="Crystal.TButton", command=lambda: toggle_lang())
     btn_lang.pack(side="left", padx=(6, 0))
 
     r2 = ttk.Frame(left); r2.pack(fill="x", **p)
@@ -2715,10 +2584,10 @@ def gui():
     ent_key.pack(side="left", padx=6)
     ent_key.bind("<FocusOut>", lambda _: apply())
     ent_key.bind("<Return>", lambda _: apply())
-    ttk.Button(r2, text="应用", command=apply).pack(side="left")
-    ttk.Label(r2, text="（两边需一致；传输不加密，请走私有网络/白名单）").pack(side="left", padx=6)
+    ttk.Button(r2, text="应用", style="Crystal.TButton", command=apply).pack(side="left")
+    ttk.Label(r2, text="（两边需一致；传输不加密，请走私有网络/白名单）", style="Muted.TLabel").pack(side="left", padx=6)
     r2b = ttk.Frame(left); r2b.pack(fill="x", **p)
-    lbl_key_warn = tk.Label(r2b, text="", fg="#c0392b")
+    lbl_key_warn = tk.Label(r2b, text="", fg="#c0392b", bg=CRYSTAL["bg"])
     lbl_key_warn.pack(side="left", padx=6)
 
     def refresh_key_warn(*_):
@@ -2732,11 +2601,11 @@ def gui():
     box = ttk.Combobox(r3, textvariable=target)
     box.pack(side="left", fill="x", expand=True, padx=6)
     box.bind("<<ComboboxSelected>>", pick_peer)
-    ttk.Button(r3, text="搜索设备", command=find).pack(side="left")
-    ttk.Button(r3, text="选本地文件夹…", command=browse_peer).pack(side="left", padx=(6, 0))
+    ttk.Button(r3, text="搜索设备", style="Crystal.TButton", command=find).pack(side="left")
+    ttk.Button(r3, text="选本地文件夹…", style="Crystal.TButton", command=browse_peer).pack(side="left", padx=(6, 0))
     hint = ttk.Frame(left); hint.pack(fill="x", padx=8)
     ttk.Label(hint, text="下拉里有历史记录（选中恢复当时整套配置）和局域网设备；也可直接填互联网 IP:端口，或选本地文件夹",
-              foreground="gray").pack(side="left")
+              style="Muted.TLabel").pack(side="left")
 
     lf = ttk.LabelFrame(left, text="同步方向（谁是主）")
     lf.pack(fill="x", **p)
@@ -2747,21 +2616,21 @@ def gui():
     chk = ttk.Checkbutton(lf, text="单向时删除从机多余文件（先备份）", variable=delete,
                           command=delete_changed, state="disabled")
     chk.grid(row=3, column=0, sticky="w", padx=8, pady=(2, 4))
-    # 操作按钮放在方向框右侧空白处，省一行高度
-    r5 = ttk.Frame(lf)
+    r5 = ttk.Frame(lf, style="Panel.TFrame")
     r5.grid(row=0, column=1, rowspan=4, sticky="ne", padx=(4, 8), pady=4)
-    r5a = ttk.Frame(r5); r5a.pack(anchor="e")
-    ttk.Button(r5a, text="预览（不执行）", command=lambda: go(dry=True)).pack(side="left")
-    ttk.Button(r5a, text="立即同步", command=go).pack(side="left", padx=6)
-    btn_stop = ttk.Button(r5a, text="停止", command=stop, state="disabled")
+    r5a = ttk.Frame(r5, style="Panel.TFrame"); r5a.pack(anchor="e")
+    ttk.Button(r5a, text="预览（不执行）", style="Crystal.TButton", command=lambda: go(dry=True)).pack(side="left")
+    ttk.Button(r5a, text="立即同步", style="Go.TButton", command=go).pack(side="left", padx=6)
+    btn_stop = ttk.Button(r5a, text="停止", style="Crystal.TButton", command=stop, state="disabled")
     btn_stop.pack(side="left")
-    r5b = ttk.Frame(r5); r5b.pack(anchor="e", pady=(8, 0))
+    r5b = ttk.Frame(r5, style="Panel.TFrame"); r5b.pack(anchor="e", pady=(8, 0))
     ttk.Checkbutton(r5b, text="自动同步，每", variable=auto, command=on_auto).pack(side="left")
     ttk.Entry(r5b, textvariable=secs, width=5).pack(side="left")
-    ttk.Label(r5b, text="秒").pack(side="left")
-    ttk.Label(r5b, text="  并发").pack(side="left")
+    ttk.Label(r5b, text="秒", background=CRYSTAL["panel"]).pack(side="left")
+    ttk.Label(r5b, text="  并发", background=CRYSTAL["panel"]).pack(side="left")
     ttk.Spinbox(r5b, from_=1, to=8, width=3, textvariable=workers_v).pack(side="left")
-    banner = tk.Label(left, justify="left", anchor="w", height=4, padx=10, pady=6, relief="groove")
+    banner = tk.Label(left, justify="left", anchor="w", height=4, padx=10, pady=6,
+                      relief="flat", highlightthickness=1, highlightbackground=CRYSTAL["border"])
     banner.pack(fill="x", **p)
     for v in (folder, target, mode_v, delete):
         v.trace_add("write", refresh_banner)
@@ -2769,41 +2638,42 @@ def gui():
     r4b = ttk.Frame(left); r4b.pack(fill="x", **p)
     ttk.Label(r4b, text="忽略规则").pack(side="left")
     ttk.Entry(r4b, textvariable=ignore_v).pack(side="left", fill="x", expand=True, padx=6)
-    ttk.Label(r4b, text="逗号分隔，目录加 /").pack(side="left")
+    ttk.Label(r4b, text="逗号分隔，目录加 /", style="Muted.TLabel").pack(side="left")
     r4c = ttk.Frame(left); r4c.pack(fill="x", **p)
     ttk.Label(r4c, text="仅同步").pack(side="left")
     ttk.Entry(r4c, textvariable=only_v).pack(side="left", fill="x", expand=True, padx=6)
-    ttk.Label(r4c, text="空=全部，如 *.sh").pack(side="left")
+    ttk.Label(r4c, text="空=全部，如 *.sh", style="Muted.TLabel").pack(side="left")
 
     pf = ttk.LabelFrame(left, text="传输进度"); pf.pack(fill="x", **p)
-    pb_all = XPBar(pf); pb_all.pack(fill="x", padx=8, pady=(6, 0))
-    lbl_all = ttk.Label(pf, text="空闲，等待同步"); lbl_all.pack(anchor="w", padx=8)
-    pb_cur = XPBar(pf); pb_cur.pack(fill="x", padx=8, pady=(4, 0))
-    lbl_cur = ttk.Label(pf, text=""); lbl_cur.pack(anchor="w", padx=8, pady=(0, 4))
+    pb_all = CrystalBar(pf); pb_all.pack(fill="x", padx=8, pady=(6, 0))
+    lbl_all = ttk.Label(pf, text="空闲，等待同步", background=CRYSTAL["panel"]); lbl_all.pack(anchor="w", padx=8)
+    pb_cur = CrystalBar(pf); pb_cur.pack(fill="x", padx=8, pady=(4, 0))
+    lbl_cur = ttk.Label(pf, text="", background=CRYSTAL["panel"]); lbl_cur.pack(anchor="w", padx=8, pady=(0, 4))
 
     lg = ttk.LabelFrame(win, text="日志 / 预览列表")
     lg.grid(row=0, column=1, sticky="nsew", padx=(0, 8), pady=6)
-    bar = ttk.Frame(lg); bar.pack(side="top", fill="x", padx=4, pady=2)
-    ttk.Button(bar, text="清空显示", command=clear_view).pack(side="left")
-    ttk.Button(bar, text="打开日志文件夹", command=open_logs).pack(side="left", padx=6)
-    ttk.Label(bar, text="完整日志自动保存到文件", foreground="gray").pack(side="left")
+    bar = ttk.Frame(lg, style="Panel.TFrame"); bar.pack(side="top", fill="x", padx=4, pady=2)
+    ttk.Button(bar, text="清空显示", style="Crystal.TButton", command=clear_view).pack(side="left")
+    ttk.Button(bar, text="打开日志文件夹", style="Crystal.TButton", command=open_logs).pack(side="left", padx=6)
+    ttk.Label(bar, text="完整日志自动保存到文件", background=CRYSTAL["panel"], foreground=CRYSTAL["muted"]).pack(side="left")
     nb = ttk.Notebook(lg)
     nb.pack(fill="both", expand=True)
     tab_log = ttk.Frame(nb); nb.add(tab_log, text="日志")
     sb = ttk.Scrollbar(tab_log, orient="vertical")
     sb.pack(side="right", fill="y")
-    txt = tk.Text(tab_log, width=34, wrap="word", yscrollcommand=sb.set)
+    txt = tk.Text(tab_log, width=34, wrap="word", yscrollcommand=sb.set,
+                  bg="#ffffff", fg=CRYSTAL["text"], relief="flat",
+                  highlightthickness=1, highlightbackground=CRYSTAL["border"])
     txt.tag_config("err", foreground="#c0392b")
     txt.pack(side="left", fill="both", expand=True)
     sb.config(command=txt.yview)
     tab_prev = ttk.Frame(nb); nb.add(tab_prev, text="预览列表")
     pbar = ttk.Frame(tab_prev); pbar.pack(side="top", fill="x", padx=4, pady=2)
-    ttk.Button(pbar, text="同步选中", command=lambda: sync_picked()).pack(side="left")
-    ttk.Button(pbar, text="全选", command=lambda: tree.selection_set(tree.get_children())).pack(side="left", padx=6)
-    ttk.Label(pbar, text="双击单个同步，Ctrl/Shift 多选，右键菜单", foreground="gray").pack(side="left")
+    ttk.Button(pbar, text="同步选中", style="Crystal.TButton", command=lambda: sync_picked()).pack(side="left")
+    ttk.Button(pbar, text="全选", style="Crystal.TButton", command=lambda: tree.selection_set(tree.get_children())).pack(side="left", padx=6)
+    ttk.Label(pbar, text="双击单个同步，Ctrl/Shift 多选，右键菜单", style="Muted.TLabel").pack(side="left")
     tsb = ttk.Scrollbar(tab_prev, orient="vertical")
     tsb.pack(side="right", fill="y")
-    ttk.Style().configure("Preview.Treeview", rowheight=30)  # 预览列表行距调大，好点选
     tree = ttk.Treeview(tab_prev, columns=("act", "rel", "size"), show="headings", style="Preview.Treeview",
                         selectmode="extended", yscrollcommand=tsb.set)
     tree.heading("act", text="动作"); tree.heading("rel", text="文件"); tree.heading("size", text="大小")
@@ -2812,7 +2682,7 @@ def gui():
     tree.column("size", width=70, stretch=False, anchor="e")
     tree.pack(side="left", fill="both", expand=True)
     tsb.config(command=tree.yview)
-    ACT_TEXT = {"up": "↑", "down": "↓"}  # 动作列只标上下箭头，其余留空
+    ACT_TEXT = {"up": "↑", "down": "↓"}
 
     def show_preview(items):
         preview_items.clear()
@@ -2861,16 +2731,14 @@ def gui():
         menu.tk_popup(event.x_root, event.y_root)
     tree.bind("<Button-3>", popup_menu)
 
-    # 窗口高度按左侧内容自动计算：不留空白，也不会因字体/缩放不同而被裁掉
     win.update_idletasks()
     wh = left.winfo_reqheight() + 4
-    win.geometry(f"1120x{wh}")  # 英文标签更长，默认宽一点
+    win.geometry(f"1120x{wh}")
     win.minsize(1020, wh)
 
     split_w = [0]
 
     def golden_split(event=None):
-        """分割线保持在黄金分割位：操作区占 61.8%，日志区占 38.2%，拉伸窗口时比例不变"""
         if event is not None and event.widget is not win:
             return
         w = win.winfo_width()
@@ -2892,8 +2760,8 @@ def gui():
     win.protocol("WM_DELETE_WINDOW", on_close)
     log(f"LanSync v{VERSION}，日志目录：{log_dir()}")
     log("提示：传输不加密，请在局域网/私有网络/白名单环境中使用，勿直接暴露公网")
+
     def apply_lang():
-        """按当前 LANG 翻译所有静态控件文字（中英互换，靠 TR 正反查）"""
         def walk(w):
             try:
                 t = w.cget("text")
@@ -2929,7 +2797,6 @@ def gui():
     refresh_peers(); mode_changed(); apply(); tick(); win.after(5000, loop); find(True)
     win.mainloop()
 
-
 # ---------- 命令行 ----------
 def cli_progress(meter, done):
     spd, tty = Speed(), sys.stdout and sys.stdout.isatty()
@@ -2939,9 +2806,7 @@ def cli_progress(meter, done):
             line = progress_text(s, spd.update(s["done"]))
             print("\r" + line[:78].ljust(78), end="", flush=True)
 
-
 def speed_test(peer, key=DEFAULT_KEY, conns=16, mb=512, up=False):
-    """内置测速：多连接拉/推内存数据（不读盘不写盘），测纯网络+收发吞吐"""
     host, _, port = peer.partition(":")
     port = int(port or HTTP_PORT)
     per = (mb << 20) // conns
@@ -3014,9 +2879,8 @@ def speed_test(peer, key=DEFAULT_KEY, conns=16, mb=512, up=False):
         print(tr(f"出错：{errs[0]}"), flush=True)
     print(tr(f"共 {hsize(total)}，用时 {dt:.1f} 秒，平均 {total / dt / 1048576:.1f} MB/s"), flush=True)
     if errs:
-        return None  # 失败：main 据此退出码非 0，菜单脚本“测试连接”能判断
+        return None
     return total / dt / 1048576
-
 
 def main():
     ap = argparse.ArgumentParser(description=tr(f"轻量文件同步 v{VERSION}"))
@@ -3047,7 +2911,6 @@ def main():
     s3.add_argument("--up", action="store_true", help=tr("测上传（默认测下载）"))
     a = ap.parse_args()
 
-    # 与 lsync 菜单脚本同一套口令规则：乱码/中文/空格口令直接拒绝，不存不用
     if a.cmd in ("serve", "sync", "speed") and not valid_key(a.key):
         print(tr("✗ 口令不合法：只支持英文、数字和 - _ . 三个符号，"
               "出现乱码/中文/空格请修正后重新输入。"), file=sys.stderr, flush=True)
@@ -3098,10 +2961,9 @@ def main():
             if not a.every:
                 break
             time.sleep(a.every)
-        sys.exit(0 if ok else 1)  # 有失败/冲突时退出码非 0，方便脚本判断
+        sys.exit(0 if ok else 1)
     else:
         gui()
-
 
 if __name__ == "__main__":
     try:
