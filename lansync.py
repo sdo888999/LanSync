@@ -49,7 +49,7 @@ import logging, logging.handlers, subprocess, sys, threading, time, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.12.5"
+VERSION = "1.12.6"
 # ---------- 界面语言 zh / en ----------
 LANG = os.environ.get("LANSYNC_LANG", "zh")
 TR = {
@@ -2717,7 +2717,8 @@ def gui():
     ent_key.bind("<Return>", lambda _: apply())
     ttk.Button(r2, text="应用", command=apply).pack(side="left")
     ttk.Label(r2, text="（两边需一致；传输不加密，请走私有网络/白名单）").pack(side="left", padx=6)
-    lbl_key_warn = tk.Label(r2, text="", fg="#c0392b")
+    r2b = ttk.Frame(left); r2b.pack(fill="x", **p)
+    lbl_key_warn = tk.Label(r2b, text="", fg="#c0392b")
     lbl_key_warn.pack(side="left", padx=6)
 
     def refresh_key_warn(*_):
